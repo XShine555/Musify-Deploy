@@ -1,0 +1,11 @@
+# Configure the independent WebApp image behind the existing web-app service
+# identity. Deploy consumes a published image; it does not build app source.
+# Apply after Compose.yml and the chosen Development/Production overlay.
+services:
+  web-app:
+    image: ${WEB_APP_IMAGE:-musify-web-app:local}
+    environment:
+      SESSION_SECRET: ${WEB_APP_SESSION_SECRET:?Set a dedicated WEB_APP_SESSION_SECRET for WebApp}
+      OIDC_SCOPE: ${OIDC_SCOPE:-openid profile email offline_access}
+      PROTOCOL_HEADER: x-forwarded-proto
+      HOST_HEADER: host

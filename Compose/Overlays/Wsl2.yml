@@ -1,0 +1,13 @@
+services:
+  zitadel-init:
+    volumes:
+      - ./.Env.Wsl:/workspace/.env
+  api:
+    build:
+      context: ../BackEnd
+      dockerfile: ../Deploy/Docker/ConnectedDevelopment/Api.ConnectedDevelopment.Dockerfile
+    environment:
+      MassTransit__Address: rabbitmq://host.docker.internal:5672/musify
+  worker:
+    environment:
+      MassTransit__Address: rabbitmq://host.docker.internal:5672/musify

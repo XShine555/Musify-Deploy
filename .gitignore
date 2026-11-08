@@ -1,0 +1,16 @@
+.env
+.Env.Prod
+.Env.Wsl
+.Env.RemoteUrl
+.Env.*
+!.Env.Example
+!.Env.Prod.Example
+*.env
+Keys/
+Secrets/
+Temp/
+zitadel/.output/
+
+# Local documentation
+/Docs/Plans/
+/Docs/LocalEnvironment/

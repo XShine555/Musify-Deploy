@@ -1,0 +1,98 @@
+name: musify-connected-dev
+
+# Reuse the existing shared infrastructure and OIDC client. This overlay
+# deliberately does not bootstrap another identity instance or regenerate secrets.
+networks:
+  default:
+    name: infra-net
+    external: true
+
+services:
+  wait-for-postgres:
+    container_name: musify-connected-wait-for-postgres
+
+  keys-init:
+    container_name: musify-connected-keys-init
+
+  migrate:
+    build:
+      context: ${CONNECTED_BACKEND_CONTEXT:-../BackEnd}
+    container_name: musify-connected-migrate
+
+  api:
+    build:
+      context: ${CONNECTED_BACKEND_CONTEXT:-../BackEnd}
+      dockerfile: ${CONNECTED_DOCKERFILE_ROOT:-../Deploy}/Docker/ConnectedDevelopment/Api.ConnectedDevelopment.Dockerfile
+    environment:
+      MassTransit__Address: rabbitmq://infra-rabbitmq:5672/${RABBITMQ_VHOST:-musify}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    ports:
+      - 127.0.0.1:5111:5111
+
+  worker:
+    build:
+      context: ${CONNECTED_BACKEND_CONTEXT:-../BackEnd}
+      dockerfile: ${CONNECTED_DOCKERFILE_ROOT:-../Deploy}/Docker/ConnectedDevelopment/Worker.ConnectedDevelopment.Dockerfile
+    environment:
+      MassTransit__Address: rabbitmq://infra-rabbitmq:5672/${RABBITMQ_VHOST:-musify}
+      # Worker operations stay on the private S3 endpoint; browser signing
+      # remains on the public endpoint configured on the API.
+      InfrastructureStorage__Address: ${S3_INTERNAL_URL}
+      InfrastructureStorage__UseHttp: "true"
+
+  gateway:
+    build:
+      context: ${CONNECTED_BACKEND_CONTEXT:-../BackEnd}
+    ports:
+      - 127.0.0.1:8081:8081
+
+  web-app:
+    build:
+      context: ${CONNECTED_WEB_APP_CONTEXT:-../WebApp}
+      dockerfile: Dockerfile
+      args:
+        APP_ORIGIN: ${PUBLIC_WEB_URL}
+    environment:
+      AUTH_ALLOW_INSECURE_HTTP: ${AUTH_ALLOW_INSECURE_HTTP:-false}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    ports:
+      - 127.0.0.1:3000:3000
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health').then(response => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+  development-edge:
+    profiles: [apps]
+    image: nginx:1.27-alpine
+    container_name: musify-development-edge
+    volumes:
+      - ./Config/Edge/DevelopmentEdge.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - 127.0.0.1:8088:8080
+    depends_on:
+      - web-app
+      - gateway
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8080/auth]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  development-tunnel:
+    profiles: [remote]
+    image: cloudflare/cloudflared:latest
+    container_name: musify-development-tunnel
+    command: tunnel --no-autoupdate --protocol http2 --url http://development-edge:8080
+    depends_on:
+      - development-edge
+    restart: unless-stopped

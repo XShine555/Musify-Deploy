@@ -1,0 +1,30 @@
+# Transitional source-build override for the current combined checkout.
+# Deploy's base Compose files consume published images; this file is only for
+# the migration window or local use when the three standalone repos are absent.
+services:
+  migrate:
+    build:
+      context: ../BackEnd
+      dockerfile: Docker/Musify.Migrator.Dockerfile
+
+  api:
+    build:
+      context: ../BackEnd
+      dockerfile: Docker/Musify.Api.Dockerfile
+
+  worker:
+    build:
+      context: ../BackEnd
+      dockerfile: Docker/Musify.Worker.Dockerfile
+
+  gateway:
+    build:
+      context: ../BackEnd
+      dockerfile: Docker/Musify.StreamingGateway.Dockerfile
+
+  web-app:
+    build:
+      context: ../WebApp
+      dockerfile: Dockerfile
+      args:
+        APP_ORIGIN: ${PUBLIC_WEB_URL}

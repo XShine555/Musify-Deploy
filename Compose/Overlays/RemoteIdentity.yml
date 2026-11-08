@@ -1,0 +1,17 @@
+# Apply to the existing SharedServices compose project, not to Musify's stack.
+# Keep its original env file, project name, volumes, master key and database.
+services:
+  zitadel:
+    command: start-from-init --masterkeyFromEnv --tlsMode external
+    environment:
+      ZITADEL_EXTERNALDOMAIN: ${PUBLIC_REMOTE_HOST:?Set the current tunnel hostname}
+      ZITADEL_EXTERNALPORT: "443"
+      ZITADEL_EXTERNALSECURE: "true"
+      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_BASEURI: ${PUBLIC_REMOTE_URL}/ui/v2/login/
+      ZITADEL_OIDC_DEFAULTLOGINURLV2: ${PUBLIC_REMOTE_URL}/ui/v2/login/login?authRequest=
+      ZITADEL_OIDC_DEFAULTLOGOUTURLV2: ${PUBLIC_REMOTE_URL}/ui/v2/login/logout?post_logout_redirect=
+      ZITADEL_SAML_DEFAULTLOGINURLV2: ${PUBLIC_REMOTE_URL}/ui/v2/login/login?samlRequest=
+
+  zitadel-login:
+    environment:
+      CUSTOM_REQUEST_HEADERS: Host:${PUBLIC_REMOTE_HOST},X-Forwarded-Proto:https
