@@ -25,6 +25,8 @@
 # see .Env.Example / .Env.Prod.Example), same as PUBLIC_AUTH_URL/S3_PUBLIC_URL
 # already do.
 x-backend-env: &backend-env
+  PlayBack__AllowAnonymousListening: ${PLAYBACK_ALLOW_ANONYMOUS_LISTENING:-false}
+  PlayBack__AnonymousFragmentSeconds: ${PLAYBACK_ANONYMOUS_FRAGMENT_SECONDS:-0}
   Database__ConnectionString: "Host=${POSTGRES_HOST};Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
   MassTransit__Address: "rabbitmq://${RABBITMQ_HOST}:5672"
   MassTransit__Username: ${RABBITMQ_DEFAULT_USER}
@@ -291,6 +293,7 @@ services:
         fi
 
         env_set "$$ENV_FILE" AUTH_CLIENT_ID "$$API_CLIENT_ID"
+        env_set "$$ENV_FILE" AUTH_AUDIENCE "$$PROJECT_ID"
         env_set "$$ENV_FILE" WEB_CLIENT_ID "$$WEB_CLIENT_ID"
         env_set "$$ENV_FILE" WEB_CLIENT_SECRET "$$WEB_CLIENT_SECRET"
         env_set "$$ENV_FILE" NATIVE_CLIENT_ID "$$NATIVE_CLIENT_ID"
@@ -319,7 +322,7 @@ services:
       Authentication__MetadataAddress: "${PUBLIC_AUTH_URL}/.well-known/openid-configuration"
       Authentication__IssuerAddress: ${PUBLIC_AUTH_URL}
       Authentication__ClientId: ${AUTH_CLIENT_ID}
-      Authentication__AudienceAddress: ${AUTH_CLIENT_ID}
+      Authentication__AudienceAddress: ${AUTH_AUDIENCE:-${AUTH_CLIENT_ID}}
       Authentication__AuthorizationEndpoint: "${PUBLIC_AUTH_URL}/oauth/v2/authorize?prompt=login"
       Authentication__TokenEndpoint: "${PUBLIC_AUTH_URL}/oauth/v2/token"
       Authentication__ScalarRedirectUri: "${PUBLIC_API_URL}/scalar/"

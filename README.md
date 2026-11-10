@@ -225,3 +225,11 @@ migrated; `SharedServices/edge/conf.d/musify.conf` still targets that name.
 - **Re-running `zitadel-init`, `seaweedfs-init` or `migrate`** is safe: they
   reuse the existing project/apps/bucket by name, and `migrate` is a normal
   `dotnet ef database update`, a no-op once the schema is current.
+
+### Anonymous preview configuration
+
+Set `PLAYBACK_ALLOW_ANONYMOUS_LISTENING=true` and `PLAYBACK_ANONYMOUS_FRAGMENT_SECONDS=30` in the selected environment file to permit 30-second anonymous previews. Anonymous listening defaults to disabled. A zero duration retains unlimited anonymous playback when enabled. Recreate the API and worker after changing these settings; a database migration is not needed for this configuration. The WebApp obtains the effective preview duration from each stream response.
+
+### Zitadel API audience
+
+`AUTH_AUDIENCE` is the Musify Zitadel project ID and is separate from `AUTH_CLIENT_ID`, which identifies the Scalar OIDC application. Bootstrap writes both values. Existing installations should set the audience from the current project before recreating the API. Keep issuer and audience validation enabled; stale client IDs from an older identity database must not be reused after an infrastructure reset. WebApp client credentials must belong to that same current project.
