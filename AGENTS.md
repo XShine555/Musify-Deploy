@@ -10,7 +10,6 @@ These rules apply to the independent Deploy repository, Musify's deployment. Thi
 - Consume published images from Backend and WebApp. The normal development and production Compose files must not build from their source trees or require sibling checkouts. Keep any source-build override clearly named (`Compose/Overlays/LocalBuild.yml`) and limited to local development or the temporary migration window.
 - Make infrastructure changes only when they relate to the requested work.
 
-<!-- BEGIN shared:general (generated from Standards/Agents/General.md; edit it there) -->
 ## General rules
 
 Base rules for every repository and every language. Language, framework, and infrastructure rules add to them. If two rules conflict, the more specific one wins, then the project's own `AGENTS.md`.
@@ -170,9 +169,9 @@ Rules:
   - Folders `node_modules`, `static`, `public`, `bin`, `obj`.
   - Compound extensions that tools pair by name: `Page.axaml.cs`, `Name.test.ts`, `Name.d.ts`.
 - Generated files (EF Core migrations, generated API clients) keep the generator's names.
-- Other justified exceptions go in `naming.allow` of the repository in `Standards/Repos.json`, with a reason.
+- Document any other justified exception in this file, with the reason.
 
-Web projects (`naming.webSource` set in `Repos.json`), inside `Src/`, `static/`, and `public/`:
+Web projects, inside `Src/`, `static/`, and `public/`:
 
 | What | Convention | Example |
 | --- | --- | --- |
@@ -183,11 +182,7 @@ Web projects (`naming.webSource` set in `Repos.json`), inside `Src/`, `static/`,
 
 The source root itself is named `Src/` (SvelteKit: `kit.files.src = 'Src'`); everything below it follows the table. Outside `Src/` a web project follows the general rule: `Docs/`, `Scripts/`, `Tests/`.
 
-To add another framework, add its convention to this table and a new `webSource` value in `Scripts/CheckNames.mjs`.
-
 Rename with `git mv`. On a case-insensitive file system a case-only rename takes two steps (`git mv a a.tmp && git mv a.tmp A`).
-
-Check: `node <Standards>/Scripts/CheckNames.mjs --repo <Name>` (in CI add `--root <workspace>`). It lists each violation with the suggested name and exits with 1.
 
 ### Types and files
 
@@ -203,11 +198,8 @@ Check: `node <Standards>/Scripts/CheckNames.mjs --repo <Name>` (in CI add `--roo
 ### Tooling
 
 - If a tool can check a rule (`.editorconfig`, analyzer, ESLint, Prettier), the tool enforces it. The text gives the reason and an example.
-- Shared config files start with "Generated from Standards. Edit it there." Change `Standards`, then run its sync script. Do not edit them in a project.
 - Line endings are LF everywhere (`.gitattributes`: `* text=auto eol=lf`, `.editorconfig`: `end_of_line = lf`).
-<!-- END shared:general -->
 
-<!-- BEGIN shared:infrastructure (generated from Standards/Agents/Infrastructure.md; edit it there) -->
 ## Infrastructure rules
 
 For repositories that define containers: a shared-services repository (the parent, with the base services) and project deployments (children that use them). Facts of one project (service lists, ports, domains) go in that repository's own `AGENTS.md`, not here. Examples use Docker Compose; the same ideas apply to other orchestrators.
@@ -286,7 +278,6 @@ For repositories that define containers: a shared-services repository (the paren
 - The README matches the real setup: prerequisites, setup, start, stop, reset, logs, ports, persistent data, recovery.
 - Before finishing, run `docker compose ... config -q` for each affected environment and check image references, variables, ports, volumes, and dependencies.
 - Do not say a deploy works without checking images, init jobs, health, and routing. Say which checks you could not run.
-<!-- END shared:infrastructure -->
 
 ## Musify deployment rules
 
@@ -315,16 +306,13 @@ Keep application releases independently selectable with immutable image tags or 
 ## Verification and delivery
 
 - Run `bash Scripts/Verify.sh` before finishing a change.
-- The script runs `Sync.mjs --check` and `CheckNames.mjs` for this repository, then `docker compose config -q` for the development (`.env.example` with `Compose/Overlays/Development.yml`) and production (`.env.prod.example` with `Compose/Overlays/Production.yml`) models with the `apps` profile. Without Docker locally the Compose steps are skipped with a message; this is a syntax and interpolation check, not a deployment check.
-- After a change in `Standards`, run `node ../Standards/Scripts/Sync.mjs` (without `--check`) to update the generated files.
+- The script runs `docker compose config -q` for the development (`.env.example` with `Compose/Overlays/Development.yml`) and production (`.env.prod.example` with `Compose/Overlays/Production.yml`) models with the `apps` profile. Without Docker locally the Compose steps are skipped with a message; this is a syntax and interpolation check, not a deployment check.
 - Update the deployment README when image names, ports, environment variables, init job behavior, health checks, or rollout order change.
 - Do not claim a deployment succeeded until the selected images, init jobs, migrations, service health, and public routing have been checked.
 
-<!-- BEGIN shared:version-control (generated from Standards/Agents/VersionControl.md; edit it there) -->
 ## Version control
 
 - Do not add an AI `Co-Authored-By` trailer, or any other AI attribution line, to commit messages or pull request descriptions. Commits carry only the human author.
 - Write commit messages in English. Make one logical change per commit.
 - Do not bypass hooks or verification (for example `--no-verify`).
 - Change only files that belong to the task. Leave unrelated modified files untouched and unstaged.
-<!-- END shared:version-control -->
