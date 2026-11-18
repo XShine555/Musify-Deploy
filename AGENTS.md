@@ -1,260 +1,326 @@
 # Deploy repository rules
 
-These rules apply to the independent Deploy repository. This file is the
-canonical deployment and infrastructure policy for Deploy and for all Backend
-and WebApp services. Backend and WebApp agents must follow it whenever their
-work affects runtime configuration, container images, or deployment contracts.
+These rules apply to the independent Deploy repository, Musify's deployment. This file is the canonical deployment policy for Deploy and for the Backend and WebApp services. Backend and WebApp agents must follow it whenever their work affects runtime configuration, container images, or deployment contracts.
 
 ## Ownership and boundaries
 
-- Own Compose files, environment templates, deployment workflows, bootstrap jobs, release selection, and deployment documentation.
-- Consume published images from Backend and WebApp. The normal development and production Compose files must not build from their source trees or require sibling checkouts.
-- Keep any source-build override clearly named and limited to local development or the temporary migration window.
-- Treat SharedServices as a prerequisite that owns PostgreSQL, Zitadel, SeaweedFS, RabbitMQ, Jaeger, the shared Docker network, and the public edge.
+- Own Musify's Compose files, environment templates, deployment workflows, bootstrap jobs, release selection, and deployment documentation.
+- Run only Musify's own containers: the one-shot init jobs (`wait-for-postgres`, `seaweedfs-init`, `keys-init`, `migrate`, `zitadel-init`) and the applications (`api`, `worker`, `gateway`, `web-app`). The applications sit behind the `apps` profile.
+- Treat SharedServices as the parent and a prerequisite. It owns PostgreSQL, Zitadel, SeaweedFS, RabbitMQ, Jaeger, the shared Docker network `infra-net`, and the public edge. Never add a copy of one of them here. Musify's public routing is the site file `Edge/Sites/Musify.conf` in SharedServices, and its credentials on the shared services come from the `MUSIFY_*` settings there.
+- Consume published images from Backend and WebApp. The normal development and production Compose files must not build from their source trees or require sibling checkouts. Keep any source-build override clearly named (`Compose/Overlays/LocalBuild.yml`) and limited to local development or the temporary migration window.
+- Make infrastructure changes only when they relate to the requested work.
 
-<!-- BEGIN shared:general (generated from Standards/agents/general.md; edit it there) -->
+<!-- BEGIN shared:general (generated from Standards/Agents/General.md; edit it there) -->
 ## General rules
 
-These rules apply to every Musify repository and to every language. Language-specific details live in the language rules. Apply them to new and touched code; do not start repository-wide rewrites of existing files unless the task asks for it. Generated files keep their generator's layout and naming, and are never edited by hand.
+Base rules for every repository and every language. Language, framework, and infrastructure rules add to them. If two rules conflict, the more specific one wins, then the project's own `AGENTS.md`.
 
-### Language and written text
+Apply the rules to new and touched code. Do not rewrite untouched files unless the task asks for it. Never edit generated files by hand.
 
-- Write all written text in English: code, identifiers, comments, documentation (`AGENTS.md`, README files, plans, guides), error messages, log messages, diagnostics, scripts, configuration text, and commit messages. An explicitly requested exception may use another language.
-- Keep official framework, tool, and API contract names unchanged.
-- User-facing copy follows the product's localization requirements. It never determines the language of technical text.
-- The language of the chat is not regulated by these rules. The language used in a conversation does not change the language of what is written to the repository: do not introduce Spanish or mixed-language documentation, comments, or messages.
-- Use the ASCII hyphen (`-`) instead of an em dash (Unicode U+2014) in documentation, comments, developer-facing text, and user-facing copy.
+### Language and text
 
-### Code quality and maintainability
+- Write all technical text in English: code, comments, docs, logs, errors, scripts, commit messages.
+- User-facing copy follows the product's localization. The language of the chat does not change the language of the repository.
+- Keep official framework, tool, and API names unchanged.
+- Use `-`, never the em dash.
 
-- Keep code clean, readable, maintainable, and consistently formatted. Prefer clear, maintainable solutions over quick workarounds, and avoid unnecessary duplication and unjustified complexity.
-- Apply the Single Responsibility Principle. Separate validation, data access, transformations, state changes, transport, and presentation into readable logical blocks and focused methods, modules, or components. Avoid classes, methods, and files that take on unrelated responsibilities, and layers that only forward calls.
-- Create files, directories, and abstractions only for a real responsibility or reuse. Avoid empty scaffolding, one folder per class, catch-all directories, and duplicated models or DTOs.
-- Use descriptive names for variables, methods, classes, and properties. Avoid ambiguous names such as `x`, `tmp`, `aux`, `obj`, `res`, `cfg`, or `val` when a more precise meaning exists.
-- Boolean names express a condition (`isLoading`, `hasSession`, `canUpload`). Avoid unnecessary negation and names that leave the meaning of `true` unclear.
-- Include units in names when ambiguity is possible (`timeoutMilliseconds`, `durationSeconds`, `sizeBytes`).
-- Name significant limits, durations, and domain values. Avoid scattered magic numbers and repeated configuration strings, but do not extract trivial literals into constants unless that adds meaning.
-- Avoid nested conditional expressions, excessive chaining, and operators that hide side effects or branching. Introduce intermediate variables when they explain an operation's meaning.
-- Prefer early returns for validation and error cases to reduce nesting.
-- Do not mutate arguments or shared data unless mutation is an explicit part of the function's responsibility.
-- Handle errors at the appropriate layer and keep useful diagnostic information. Do not replace failures with empty data, and do not catch exceptions only to ignore them. Expected or recoverable failures need explicit recovery.
-- Keep one consistent style across the repository. Introduce a different pattern only when there is a clear technical reason, and document that reason.
-- Review both file boundaries and function responsibilities before completing a change. Refactor violations in the touched feature instead of repeating them. Existing violations are not a precedent for new code.
-- Never commit secrets, signing keys, `.env` files, tokens, or real connection strings. Use placeholders in samples and documentation, and never log credentials.
+### Code quality
+
+- One responsibility per function, file, and component. Split validation, data access, transformation, state changes, and presentation.
+- Create files, folders, and abstractions only for a real responsibility or real reuse. No empty scaffolding, no layer that only forwards calls.
+- Use descriptive names. Booleans read as conditions. Add units when unclear.
+
+  | Avoid | Use |
+  | --- | --- |
+  | `tmp`, `obj`, `res`, `cfg` | `pendingUpload`, `userProfile`, `response`, `retryOptions` |
+  | `loading`, `notEnabled` | `isLoading`, `isDisabled` |
+  | `timeout`, `size` | `timeoutMilliseconds`, `sizeBytes` |
+
+- Name meaningful limits and durations (`maxRetries = 3`). Do not extract trivial literals.
+- Return early on invalid input:
+
+  ```ts
+  // Wrong
+  if (user) {
+      if (user.isActive) {
+          save(user);
+      }
+  }
+
+  // Right
+  if (!user || !user.isActive) {
+      return;
+  }
+
+  save(user);
+  ```
+
+- Do not mutate arguments or shared data unless that is the function's job.
+- Handle errors at the right layer and keep the diagnostic detail. Never swallow them:
+
+  ```ts
+  // Wrong
+  try { return load(id); } catch { return []; }
+
+  // Right: recover only when you can, otherwise let it reach the layer that can.
+  ```
+
+- Keep one style per repository. A different pattern needs a documented reason.
+- Never commit secrets, keys, tokens, `.env` files, or real connection strings. Use placeholders. Never log credentials.
 
 ### Data modeling
 
-- Make required data non-nullable by default. Do not make a field nullable or optional merely because a different operation does not use it.
-- Use `null` only for meaningful absence in the domain or lifecycle, such as a missing related entity, an unsuccessful lookup, or no current queue entry. Document the meaning when it is not obvious.
-- Do not replace `null` with empty strings, empty ids, fake objects, arbitrary defaults, or null-forgiving assertions. An empty collection is valid only when it represents a real empty result; it is not a substitute for required input. Use a default value only when the default is defined behavior, such as starting without shuffle.
-- Model distinct operations with specific typed payloads or discriminated unions; keep only genuinely shared metadata in a common envelope. Avoid one request type with many mutually exclusive optional fields, because it hides invariants and permits invalid combinations.
-- For partial changes, distinguish unchanged from explicitly cleared with a specific change or operation model, not by making every property nullable.
-- Reject missing or null required input at the boundary, and update generated client contracts when a model changes.
-- Model finite, application-defined sets (operation types, visibility, states, modes, sources, placements, upload stages, and other discriminators) as enums in C# or unions of string literals in TypeScript, never as free strings or collections of allowed strings. Use one enum or union per concept, and do not reuse a generic one for unrelated concepts. Reserve strings for real text, identifiers, and externally open-ended values.
-- Convert external text and wire values into those closed types at one clearly defined boundary, validate input from clients and external data (including undefined numeric values and invalid defaults), and preserve existing wire and persistence contracts when introducing them.
-- Give grouped values a name and a type that can evolve (a `record` in C#, a named type in TypeScript) instead of positional tuples.
-- Do not use optional parameters to hide cases, and do not make a parameter nullable when a plain value already expresses "none". Cancellation is always passed explicitly.
+- Required data is non-nullable. Use `null` only for real absence (no current item, lookup found nothing).
+- Do not replace `null` with `""`, an empty id, a fake object, or a null-forgiving assertion (`!`).
+- One payload per operation. Do not build one type with many optional fields:
+
+  ```ts
+  // Wrong
+  type Command = { kind: string; trackId?: string; position?: number; volume?: number };
+
+  // Right
+  type Command =
+      | { kind: 'Play'; trackId: string }
+      | { kind: 'Seek'; position: number }
+      | { kind: 'SetVolume'; volume: number };
+  ```
+
+- A closed set (state, mode, kind, source) is an enum or a union of literals, never a free string. Convert wire values at one boundary and validate external input.
+- A partial update marks "unchanged" and "cleared" explicitly. Do not make every field nullable.
+- Use a named type or record instead of a tuple. Do not use optional parameters to hide cases.
 
 ### Comments
 
-- Write comments only when they are strictly necessary: a decision, constraint, workaround, or non-obvious reason that the code and its names cannot express. Do not write documentation comments by default.
-- Never write a comment that narrates what the next line does. Comments do not replace blank-line separation or good names.
+- Comment only a decision, constraint, or workaround that the code and its names cannot show.
+- Never narrate the next line. A comment does not replace a good name or a blank line.
 
 ### Logging
 
-- Log what matters for diagnosing the application, at the right level: `Debug` for development detail (request flow, state transitions), `Information` for expected significant events (sign-in, upload completed, playback session started), `Warning` for recoverable problems (a retry, a fallback, an ignored stale response, an authorization failure), and `Error` for failures that the user sees or that lose data, always with the exception.
-- Use structured message templates with named placeholders, never string interpolation. Name the entity and its id in the message.
-- Never log tokens, passwords, authorization codes, or other secrets.
+| Level | Use | Example |
+| --- | --- | --- |
+| Debug | Development detail | request flow, state change |
+| Information | Expected, significant event | sign-in, upload completed |
+| Warning | Recoverable problem | retry, fallback, stale response |
+| Error | Failure the user sees or data loss, with the exception | save failed |
+
+- Use templates with named placeholders, not string interpolation: `"Playlist {PlaylistId} not found"`.
+- Never log tokens, passwords, or other secrets.
 
 ### Blocks and formatting
 
-Code must never be a dense sequence of statements without spacing. Formatters normalize whitespace but do not decide which statements belong together: whoever writes the code must write that separation, in every change, including small edits.
+A formatter fixes whitespace. It does not decide which statements belong together. You do, in every change.
 
-- Write one statement per line. Never join statements with `;` on one line.
-- Inside a function, separate conceptual steps with one blank line: read inputs, validate, load data, check existence and ownership, change state, perform the external operation, save or publish, and build or return the result.
-- Keep the statements of one step together. Do not put a blank line between every statement, and do not put a whole function in one block. Do not add meaningless intermediate variables just to imitate an example.
-- Leave a blank line after the closing `}` of a block (`if`, loops, `try`, and so on) when another statement follows in the same scope. `else`, `catch`, `finally`, and the `while` of a `do` loop stay attached to their block.
-- Separate a guard clause (an early `return` or `throw`) from the code it protects, and leave a blank line before the final `return` when it follows a different step. A function with only one step needs none.
-- Use exactly one blank line between blocks. No consecutive blank lines, and no blank line right after `{` or right before `}`.
-- Write long argument lists, conditions, object initializers, collection literals, and call chains across several lines, one argument or clause per line, when a line passes the line width of the language or when that makes the parts easier to read.
-- Before finishing, reread every touched function as a whole and check its blocks. Passing the formatter or the linter does not mean the code is well organized.
+- One statement per line.
+- One blank line between steps: read input, validate, load, check, change, save, return.
+- Keep the statements of one step together. No blank line between every statement.
+- Blank line after a closing `}` when more code follows. `else`, `catch`, `finally` stay attached.
+- Blank line after a guard clause and before the final `return` (unless the function has one step).
+- No double blank lines, none after `{` or before `}`.
+- Long argument lists, conditions, and chains go one item per line.
+- Before finishing, reread each touched function as a whole.
+
+```ts
+// Wrong
+const user = await loadUser(id);
+if (!user) return;
+user.name = name; await save(user);
+return user;
+
+// Right
+const user = await loadUser(id);
+
+if (!user) {
+    return;
+}
+
+user.name = name;
+await save(user);
+
+return user;
+```
+
+### Paths
+
+Every folder and file name is PascalCase, with a lowercase extension. The only exception is everything inside `Src/`, `static/`, and `public/` of a web project, which follows the framework's convention.
+
+```text
+Docs/ConnectedDevelopment.md
+Compose/Overlays/Production.yml
+Scripts/Verify.sh
+Api.Tests/PlaylistServiceTests.cs
+Src/routes/user-settings/+page.svelte        (web project, inside Src/)
+Src/lib/components/PlayerBar.svelte
+Src/lib/stores/audio-player.svelte.ts
+```
+
+| Wrong | Right |
+| --- | --- |
+| `docs/connected-development.md` | `Docs/ConnectedDevelopment.md` |
+| `compose_overlays/prod.yml` | `Compose/Overlays/Production.yml` |
+| `my script.sh` | `MyScript.sh` |
+| `Verify.SH` | `Verify.sh` |
+
+Rules:
+
+- No hyphens, underscores, or spaces. A dot separates PascalCase parts: `Api.Tests`, `Api.ConnectedDevelopment.Dockerfile`.
+- A numeric prefix is allowed where order matters: `00-Common.conf`, `01-Default.conf` (two digits, hyphen, PascalCase).
+- Tool-mandated names stay as the tool requires:
+  - Leading-dot names and everything inside a leading-dot folder (`.gitea`, `.vscode`, `.env`, `.gitignore`).
+  - `README.md`, `AGENTS.md`, `LICENSE`, `Dockerfile`, `compose.yml`, `package.json`, `tsconfig.json`, `appsettings.json`, `launchSettings.json`, `global.json`, `nuget.config`, `Directory.*.props`, lock files, and `<tool>.config.<ext>` (`vite.config.ts`).
+  - Folders `node_modules`, `static`, `public`, `bin`, `obj`.
+  - Compound extensions that tools pair by name: `Page.axaml.cs`, `Name.test.ts`, `Name.d.ts`.
+- Generated files (EF Core migrations, generated API clients) keep the generator's names.
+- Other justified exceptions go in `naming.allow` of the repository in `Standards/Repos.json`, with a reason.
+
+Web projects (`naming.webSource` set in `Repos.json`), inside `Src/`, `static/`, and `public/`:
+
+| What | Convention | Example |
+| --- | --- | --- |
+| Route folders | lowercase kebab-case (URL segments) | `Src/routes/user-settings` |
+| Route special files | framework names | `+page.svelte`, `+layout.ts`, `+server.ts` |
+| Components | PascalCase | `PlayerBar.svelte` |
+| Modules, styles, assets, other folders | kebab-case | `audio-player.svelte.ts`, `theme-tokens.css`, `logo-dark.svg` |
+
+The source root itself is named `Src/` (SvelteKit: `kit.files.src = 'Src'`); everything below it follows the table. Outside `Src/` a web project follows the general rule: `Docs/`, `Scripts/`, `Tests/`.
+
+To add another framework, add its convention to this table and a new `webSource` value in `Scripts/CheckNames.mjs`.
+
+Rename with `git mv`. On a case-insensitive file system a case-only rename takes two steps (`git mv a a.tmp && git mv a.tmp A`).
+
+Check: `node <Standards>/Scripts/CheckNames.mjs --repo <Name>` (in CI add `--root <workspace>`). It lists each violation with the suggested name and exits with 1.
 
 ### Types and files
 
-- Keep one top-level type per file, named after the file. Independently meaningful records, DTOs, interfaces, and enums also have their own named files. Do not collect unrelated types in generic `Contracts` or `Models` files.
-- Keep small, consumer-specific data shapes and component prop types beside their consumer.
+- One top-level type per file, named after the file. Records, DTOs, interfaces, and enums with their own meaning get their own file. No catch-all `Models` or `Contracts` files.
+- Small types used by one consumer (props, local shapes) stay beside it.
 
 ### Asynchronous work
 
-- Never block on asynchronous work (`.Result`, `.Wait()`, `.GetAwaiter().GetResult()`, or an equivalent).
-- Every task or promise has an owner: it is awaited, returned, or deliberately observed with its failures handled. No fire-and-forget work with unobserved exceptions.
-- Run independent operations in parallel when useful. Keep operations sequential when they depend on earlier results, permissions, or state changes.
+- Never block on async work (`.Result`, `.Wait()`, a sync wrapper).
+- Every task or promise has an owner: awaited, returned, or observed with its failures handled. No fire-and-forget.
+- Run independent work in parallel. Keep dependent work sequential.
 
 ### Tooling
 
-- A rule that a tool can check is enforced by that tool (`.editorconfig`, analyzers, ESLint, Prettier). The text explains why and gives the example; the tool makes it stick.
-- The shared configuration files carry the header "Generated from Standards. Edit it there." Do not edit them in a project repository; change `Standards` and run its sync script.
-- Line endings are LF in every repository, enforced by `.gitattributes` (`* text=auto eol=lf`) and `end_of_line = lf` in `.editorconfig`.
+- If a tool can check a rule (`.editorconfig`, analyzer, ESLint, Prettier), the tool enforces it. The text gives the reason and an example.
+- Shared config files start with "Generated from Standards. Edit it there." Change `Standards`, then run its sync script. Do not edit them in a project.
+- Line endings are LF everywhere (`.gitattributes`: `* text=auto eol=lf`, `.editorconfig`: `end_of_line = lf`).
 <!-- END shared:general -->
 
-## Naming, quality, and scope
+<!-- BEGIN shared:infrastructure (generated from Standards/Agents/Infrastructure.md; edit it there) -->
+## Infrastructure rules
 
-- Use clear, consistent names for services, containers, variables, files, and
-  directories; follow each tool's official conventions unless this repository
-  explicitly defines an exception.
-- Use PascalCase for project-owned directory names, file names, deployment
-  routes, and every route segment. Keep lowercase file extensions. Preserve
-  exact names required by a tool or host (for example `.gitignore`,
-  `AGENTS.md`, and `README.md`); document any other required exception. Do not
-  rename external service or API contracts unilaterally.
-- Keep configuration readable and separated by responsibility. Prefer the
-  simplest stable, standard solution; avoid unnecessary duplication,
-  monolithic Compose files, long scripts, and unjustified infrastructure.
-- Give every service one clear responsibility. Do not add services, proxies,
-  orchestrators, dependencies, or custom automation without a technical need.
-- Make infrastructure changes only when they relate to the requested work.
+For repositories that define containers: a shared-services repository (the parent, with the base services) and project deployments (children that use them). Facts of one project (service lists, ports, domains) go in that repository's own `AGENTS.md`, not here. Examples use Docker Compose; the same ideas apply to other orchestrators.
 
-## Development and production environments
+### Parent and children
 
-- Maintain two explicit modes: Development and Production. Each must have a
-  clear, predictable selection mechanism and documented startup and shutdown
-  procedures. Do not infer the active environment from scattered checks.
-- Share a common Compose base and use explicit overlays, profiles, environment
-  files, or equivalent supported mechanisms for environment-specific values.
-  Keep Development and Production data, credentials, ports, and unsafe
-  settings separate.
-- Development should minimize setup steps, support useful logs and hot reload
-  where appropriate, and preserve data across normal restarts. Provide safe
-  local defaults without requiring external services when reasonable; clearly
-  document required external dependencies.
-- Production must not enable development tools, source mounts, debug settings,
-  or development-only services. Use secure defaults and reproducible release
-  inputs.
-- Aim for one documented Compose command per environment to start the required
-  services. Prefer Compose profiles and overlays over custom wrappers. Split
-  commands only when the documented bootstrap order, security, or an external
-  prerequisite requires it; explain that dependency and keep the remaining
-  startup process simple.
-- Name project-owned Compose files and their parent directories in PascalCase.
-  If the base file is named `Compose.yml`, every command must pass it explicitly
-  with `-f Compose.yml`; do not rely on Docker Compose's lowercase default-file
-  discovery.
+- The parent owns every base service: edge (reverse proxy, TLS), identity, object storage, database server, message broker, tracing. It has no business logic.
+- A project never runs its own copy of a base service. It joins the shared external network and runs only its own apps and init jobs. A new base service goes in the parent.
+- A project creates its own resources on the shared services (database and role, identity apps, bucket, broker vhost) with idempotent init jobs, safe on every `up` and after a volume reset. It never uses an admin account and never touches another project's resources.
+- The parent does not know its consumers, except the edge: one site file per project (`Edge/Sites/MyApp.conf`).
+- Dependencies go one way: project to parent. A project never depends on another project. A dependency across Compose projects is documented and checked by a wait or init job, not by `depends_on`.
+- A service that one project needs stays in that project and is documented as not shared.
+- Both READMEs have a table of what is shared and what is per project.
 
-## Docker and Compose
+### Compose files and environments
 
-- Docker Compose is the default way to run and deploy Musify services. Keep
-  service configuration declarative and use official Compose features before
-  writing custom scripts.
-- Declare the services owned by this deployment, their networks, configuration,
-  volumes, and dependencies. Use service DNS names for container-to-container
-  communication, not fixed IPs. Publish host ports only when host access is
-  required; keep internal services on private networks.
-- Use health checks when they are needed to determine readiness. A running
-  container is not necessarily ready. Configure startup dependencies against
-  the appropriate health or successful-completion condition, while documenting
-  dependencies owned by another Compose project.
-- Keep builds reproducible and portable. Avoid absolute paths, machine-specific
-  assumptions, and hidden local state. Use `.dockerignore`, copy only required
-  files into images, use build cache effectively, and prefer multi-stage builds
-  where they improve the production image without making maintenance harder.
-- Pin base images and deployment images to controlled versions or immutable
-  digests for releases. Use trusted official or vendor images, update them
-  deliberately, and avoid installing unnecessary packages.
+- One Compose file per concern, one overlay per environment, joined with `-f`:
 
-## Configuration, credentials, and security
+  ```text
+  compose.yml                       base, production shape
+  Compose/Overlays/Development.yml  ports, hostnames, dev services
+  Compose/Overlays/Production.yml
+  ```
 
-- Keep non-sensitive defaults and documented variable names in
-  `.env.example`-style templates. Keep actual development and production values
-  outside version control; exclude secret files, keys, and credentials with
-  `.gitignore` and the appropriate secret-management mechanism.
-- Use separate protected configuration or secret stores for Production. Never
-  place credentials in source, image layers, command output, or logs. Do not
-  use insecure production fallbacks for required secrets.
-- Validate required configuration at startup and fail clearly when a critical
-  value is missing or invalid. Keep variable names descriptive and avoid
-  duplicate or unused settings.
-- Apply least privilege to containers, processes, file permissions, volumes,
-  and networks. Run as non-root when supported. Do not expose databases,
-  internal APIs, or administrative interfaces publicly unless explicitly
-  required and protected. Use HTTPS at public boundaries.
-- Do not disable authentication, authorization, TLS, or other controls merely
-  to simplify deployment. Preserve external network and reverse-proxy contracts
-  until coordinated changes are made with their owners.
+  ```powershell
+  docker compose -f compose.yml -f Compose/Overlays/Development.yml up -d
+  ```
 
-## Data, service communication, and operations
+- The base file has no published ports, domains, environment values, or dev tools. Overlays add only the difference.
+- Two documented modes, Development and Production, one command each. Prefer profiles and overlays to wrapper scripts. Split commands only for bootstrap order, security, or an external prerequisite, and say why.
+- Development: few setup steps, data kept across restarts, safe local defaults. Production: no dev tools, source mounts, or debug settings.
+- Set `name:` on every Compose project, so it does not depend on the folder name.
+- A source-build override is a separate overlay for local development. Normal files use published images.
 
-- Store data that must survive container recreation in named volumes or another
-  appropriate persistent store. Mark temporary data explicitly and keep
-  Development and Production datasets separate.
-- Never remove persistent volumes during normal update, restart, or shutdown
-  procedures. Do not run destructive migrations or data operations
-  automatically without appropriate safeguards. Document production backup
-  and restore procedures and make them verifiable.
-- Prefer internal service communication over published ports. Separate
-  internal and externally reachable networks when it improves security. Add a
-  reverse proxy or gateway only where the project needs one, and configure it
-  according to security and performance best practices.
-- Use standard container logging with useful context and appropriate levels.
-  Development may be more verbose; Production must avoid sensitive or excessive
-  detail. Add health and monitoring mechanisms when useful, without
-  overbuilding observability for current needs.
-- Configure appropriate restart policies, resource limits or reservations
-  where justified, graceful signal handling, and orderly shutdown. Keep
-  container changes declarative; do not depend on manual edits to running
-  containers.
+### Images and versions
 
-## Deployment order
+- Pin every image: `postgres:17-alpine`, not `postgres` or `latest`. Use digests for releases. Services that belong together use the same version, changed in the same commit.
+- Use trusted official images. Update them on purpose. Do not install extra packages at run time.
+- Reproducible builds: no absolute paths or machine-specific assumptions. Use `.dockerignore`, copy only what the image needs, and prefer multi-stage builds.
+
+### Networking and ports
+
+- Containers talk through DNS names, never fixed IPs. All projects share one DNS namespace, so cross-project calls use the unique `container_name`, not a generic name like `api`.
+- Name containers `<owner>-<service>` (`infra-postgres`, `edge-nginx`, `myapp-api`) and name networks explicitly. The parent creates the shared network. Projects declare it `external: true`.
+- Publish a host port only when needed. In development bind to loopback (`127.0.0.1`, via a variable such as `DEV_BIND_ADDRESS`). Production publishes only the edge ports 80 and 443.
+- Do not expose databases, brokers, internal APIs, or admin tools. Use HTTPS at public boundaries. Do not turn off auth or TLS to simplify a deploy.
+
+### Configuration and secrets
+
+- Secrets come only from git-ignored env files (`.env`, `.env.prod`). Commit a `*.example` template with placeholders.
+- No credentials in source, image layers, command output, or logs. No insecure production fallback for a required secret. Fail at startup when one is missing.
+- Each consumer gets its own credentials on a shared service, limited to its own resources. Admin credentials stay with the owner.
+- No duplicate or unused variables. Keep external contracts (network, container, host names) until their owners agree to change them.
+
+### Data and volumes
+
+- Data that must survive recreation lives in named volumes. Mark temporary data. Keep Development and Production data apart.
+- Never remove volumes in a normal update, restart, or shutdown. Never run destructive data operations automatically. Document backup, restore, and what wiping each volume does.
+- Run-time state (certificates, issued tokens, keys) is not versioned. Document where it lives.
+
+### Init jobs
+
+- One responsibility per job: wait for a service, create a bucket, register an app, run migrations, generate keys.
+- Idempotent. Exit non-zero with a clear message on failure. Order them with `depends_on: condition: service_completed_successfully` inside one Compose file.
+- Scripts are small, POSIX-compatible, and start with `set -eu`. Never report success after a failed step.
+
+### Health and operations
+
+- Every long-running service has a health check. Dependents wait for `service_healthy` (inside one Compose file).
+- Log with rotation: `json-file`, `max-size`, `max-file`. Production avoids sensitive or excessive detail.
+- Restart policy: `unless-stopped` for services, `"no"` for one-shot jobs. Handle shutdown signals, run as non-root when the image allows, and give volumes and networks least privilege. Do not rely on manual edits in a running container.
+- Prefer mature, simple tools. Add a service or custom automation only for a real need.
+
+### Documentation and verification
+
+- The README matches the real setup: prerequisites, setup, start, stop, reset, logs, ports, persistent data, recovery.
+- Before finishing, run `docker compose ... config -q` for each affected environment and check image references, variables, ports, volumes, and dependencies.
+- Do not say a deploy works without checking images, init jobs, health, and routing. Say which checks you could not run.
+<!-- END shared:infrastructure -->
+
+## Musify deployment rules
+
+### Environments
+
+- Development: `compose.yml` plus `Compose/Overlays/Development.yml` (publishes Musify's ports to the host). Production: `compose.yml` plus `Compose/Overlays/Production.yml` (joins `infra-net`) with `--env-file .env.prod`. Other overlays (`ConnectedDevelopment`, `LocalBuild`, `RemoteIdentity`, `WebApp`, `Wsl2`) are opt-in and documented in the README.
+- A plain `up` starts only the one-shot init jobs, which is the usual development setup with the applications running from the IDE. Starting the applications in Docker is a second command with `--profile apps`, because Compose interpolates `${AUTH_CLIENT_ID}` when a command starts, and `zitadel-init` writes the client ids into the env file. Keep that split and explain it wherever the commands are documented.
+- Musify's own containers and volumes are the only things this repository starts, stops, or wipes. Resetting Zitadel or SeaweedFS is done from SharedServices.
+
+### Deployment order
 
 1. Confirm SharedServices and `infra-net` are ready.
-2. Run Musify bootstrap jobs for stream-ticket keys, storage bucket, and OIDC configuration.
+2. Run Musify's init jobs for the stream-ticket keys, storage bucket, and OIDC configuration.
 3. Apply the selected Backend migrator image and stop if it fails.
 4. Start Backend API, worker, and streaming gateway.
 5. Start WebApp after the API and OIDC settings are ready.
 
 Keep application releases independently selectable with immutable image tags or digests. Record the chosen versions in the deployment environment or release configuration.
 
-## Configuration and secrets
+### Configuration and secrets
 
-- Commit templates and non-sensitive defaults only. Never commit `.env`, production values, PATs, private keys, or session secrets.
-- Configure each environment through its own secret store or protected environment file.
-- Keep WebApp's session secret separate from Backend credentials and rotate it through the deployment process.
-- Avoid paths that depend on where another repository happens to be cloned. Use explicit mounts or secret inputs for external files.
-- Preserve the shared edge's service name and network contract until its configuration is migrated in coordination with SharedServices.
+- Never commit `.env`, production values, PATs, private keys, or session secrets. Keep WebApp's session secret separate from Backend credentials and rotate it through the deployment process.
+- Avoid paths that depend on where another repository happens to be cloned. Use explicit mounts or secret inputs for external files, such as the path to SharedServices' Zitadel PAT folder.
+- Preserve the shared edge's container name and network contract until its configuration is migrated in coordination with SharedServices.
 
-## Reproducibility, releases, and verification
+## Verification and delivery
 
-- Automate repeatable work when it reduces operational steps. Keep scripts
-  small, single-purpose, and explicit about failures. Do not hide errors or
-  report success after a failed prerequisite.
-- Use the same build inputs and procedures in CI/CD as locally where possible.
-  Keep application image versions independently selectable and record the
-  deployed combination. Document update and rollback steps when the service's
-  criticality requires them.
-- Before considering a deployment configuration change complete, validate the
-  effective Compose model for each affected environment, image references,
-  variables, ports, volumes, and dependency conditions. When the environment is
-  available, verify startup, inter-service communication, health, logs,
-  persistence, and recreation from a clean checkout. State clearly which
-  checks could not be performed; do not claim an unverified deployment.
-- Keep README instructions aligned with the actual configuration. Document
-  prerequisites, environment setup, start/stop/rebuild/log commands, persistent
-  data, migrations, and useful recovery steps so a new developer can follow the
-  documented process from a clean checkout.
-- Keep the default approach simple: use Docker Compose while it meets the
-  project's needs. Prefer mature, widely documented tools and avoid
-  over-engineering. Simplicity must not weaken Production security or
-  stability.
+- Run `bash Scripts/Verify.sh` before finishing a change.
+- The script runs `Sync.mjs --check` and `CheckNames.mjs` for this repository, then `docker compose config -q` for the development (`.env.example` with `Compose/Overlays/Development.yml`) and production (`.env.prod.example` with `Compose/Overlays/Production.yml`) models with the `apps` profile. Without Docker locally the Compose steps are skipped with a message; this is a syntax and interpolation check, not a deployment check.
+- After a change in `Standards`, run `node ../Standards/Scripts/Sync.mjs` (without `--check`) to update the generated files.
+- Update the deployment README when image names, ports, environment variables, init job behavior, health checks, or rollout order change.
+- Do not claim a deployment succeeded until the selected images, init jobs, migrations, service health, and public routing have been checked.
 
-## Deployment changes and verification
-
-- Run `bash Scripts/verify.sh` before finishing a change. CI (Gitea Actions, `.gitea/workflows/ci.yml`) runs the same script on every push to `master` and on every pull request. It checks out the public Standards repository into `_standards` for the sync check; no secret is needed.
-- The script runs, in order, and reports every failed step at the end: `sync.mjs --check` for this repository; and `docker compose config -q` for the development (`.Env.Example` with `Compose/Overlays/Development.yml`) and production (`.Env.Prod.Example` with `Compose/Overlays/Production.yml`) models with the `apps` profile. Without Docker locally the Compose steps are skipped with a message; this is a syntax and interpolation check, not a deployment check.
-- After a change in `Standards`, run `node ../Standards/scripts/sync.mjs` (without `--check`) to update the generated files.
-- Update the deployment README when image names, ports, environment variables, bootstrap behavior, health checks, or rollout order changes.
-- Review the fully merged Compose model and image references after changing Compose files.
-- Do not claim a deployment succeeded until the selected images, bootstrap jobs, migrations, service health, and public routing have been checked.
-
-<!-- BEGIN shared:version-control (generated from Standards/agents/version-control.md; edit it there) -->
+<!-- BEGIN shared:version-control (generated from Standards/Agents/VersionControl.md; edit it there) -->
 ## Version control
 
 - Do not add an AI `Co-Authored-By` trailer, or any other AI attribution line, to commit messages or pull request descriptions. Commits carry only the human author.

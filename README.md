@@ -124,14 +124,14 @@ SeaweedFS is done from the `SharedServices` repo instead.
 ## Production
 
 Musify doesn't run its own nginx: the shared edge in SharedServices
-(`edge/`) owns host ports 80/443, terminates TLS for every project's domains
+(`Edge/`) owns host ports 80/443, terminates TLS for every project's domains
 and proxies to Musify's containers over `infra-net`. On a server with
 domains:
 
 1. Bring up the `SharedServices` repo first, with its own `.env.prod` filled
    in. It creates the `infra-net` network this stack joins.
-2. Bring up its `edge/` (see SharedServices' README) and add Musify's
-   vhosts and certificate there (`edge/conf.d/musify.conf`). The five
+2. Bring up its `Edge/` (see SharedServices' README) and add Musify's
+   vhosts and certificate there (`Edge/Sites/Musify.conf`). The five
    public hostnames (web, api, stream, auth, s3) are independent: they
    don't need to share a root domain.
 3. From this repository's root:
@@ -165,13 +165,9 @@ internal `infra-net` network, through the edge.
 
 ### Continuous deployment
 
-The combined checkout still contains a Gitea workflow that runs Backend and
-WebApp checks and deploys on a successful push to `master`. It currently
-builds source from the combined checkout through
-`Compose/Overlays/LocalBuild.yml`.
-When the independent repositories are published, move the checks into
-Backend and WebApp and make Deploy's production workflow consume immutable
-images. Keep the production `.Env.Prod` on the server and out of source
+There is no deployment workflow now. When one is added, make it deploy immutable
+images built by Backend and WebApp, not source built from a developer checkout.
+Keep the production `.Env.Prod` on the server and out of source
 control. Configure repository destinations and image-publishing credentials
 before switching the production workflow.
 
@@ -212,7 +208,7 @@ and gateway; then start WebApp. API and worker wait for migrations, while API
 and gateway wait for stream-ticket keys. WebApp uses a dedicated
 `WEB_APP_SESSION_SECRET`. The Compose service is named `web-app`. Keep the
 container name `musify-web-player` until the SharedServices edge upstream is
-migrated; `SharedServices/edge/conf.d/musify.conf` still targets that name.
+migrated; `SharedServices/Edge/Sites/Musify.conf` still targets that name.
 
 ## Notes
 
@@ -238,4 +234,4 @@ The public Native application uses authorization code with PKCE and no client se
 
 ## Verification
 
-Run `bash Scripts/verify.sh` from the repository root before finishing a change. Gitea Actions runs the same script on every push to `master` and on pull requests (`.gitea/workflows/ci.yml`). See `AGENTS.md` for the list of steps.
+Run `bash Scripts/Verify.sh` from the repository root before finishing a change. See `AGENTS.md` for the list of steps.
