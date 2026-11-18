@@ -247,7 +247,7 @@ Keep application releases independently selectable with immutable image tags or 
 
 ## Deployment changes and verification
 
-- Run `bash Scripts/verify.sh` before finishing a change. CI (Gitea Actions, `.gitea/workflows/ci.yml`) runs the same script on every push to `master` and on every pull request. It checks out Standards into `_standards` using the `STANDARDS_TOKEN` secret (a token with read access to the Standards repository, needed because the repository is private); without the secret the sync check is skipped with a message and the rest still runs.
+- Run `bash Scripts/verify.sh` before finishing a change. CI (Gitea Actions, `.gitea/workflows/ci.yml`) runs the same script on every push to `master` and on every pull request. It checks out Standards into `_standards` using the `MUSIFY_IC_STANDARDS_TOKEN` secret (a token with read access to the Standards repository, needed because the repository is private); without the secret the sync check is skipped with a message and the rest still runs.
 - The script runs, in order, and reports every failed step at the end: `sync.mjs --check` for this repository; and `docker compose config -q` for the development (`.Env.Example` with `Compose/Overlays/Development.yml`) and production (`.Env.Prod.Example` with `Compose/Overlays/Production.yml`) models with the `apps` profile. Without Docker locally the Compose steps are skipped with a message; this is a syntax and interpolation check, not a deployment check.
 - After a change in `Standards`, run `node ../Standards/scripts/sync.mjs` (without `--check`) to update the generated files.
 - Update the deployment README when image names, ports, environment variables, bootstrap behavior, health checks, or rollout order changes.
