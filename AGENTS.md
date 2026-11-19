@@ -77,6 +77,15 @@ Musify's deployment. This file is the deployment policy for Deploy, Backend, and
 - Restart policy: `unless-stopped` for services, `"no"` for one-shot jobs. Handle shutdown signals, run as non-root when the image allows, use least privilege. Do not rely on manual edits in a running container.
 - Prefer mature, simple tools. Add a service or custom automation only for a real need.
 
+### Routes
+
+- API and gateway routes are lowercase `kebab-case`, so checks, proxy rules, and docs use the same spelling as the services. Routes that deployment depends on:
+  - API readiness and public playback configuration: `/config/playback`.
+  - Playback queue and presence: `/playback/queue`, `/playback/queue/commands`, `/playback/queue/checkpoint`, `/playback/devices`.
+  - Authenticated SignalR hub, which a proxy must allow to upgrade to WebSocket: `/playback/hub`.
+  - Gateway health: `/health`.
+- Routes are not case-sensitive on the server, but proxy rules and generated clients are. Never write the old PascalCase forms (`/PlayBack/...`).
+
 ### Documentation and checks
 
 - Keep the README aligned with the real setup: prerequisites, setup, start, stop, reset, logs, ports, persistent data, recovery, and what is shared versus per project.
