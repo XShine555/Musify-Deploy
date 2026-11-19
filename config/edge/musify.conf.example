@@ -1,0 +1,81 @@
+# Musify's public vhosts on SharedServices' edge. Copy to SharedServices'
+# edge/vhosts.d/musify.conf, replace the hostnames and the certificate name
+# (certbot --cert-name), then `docker exec edge-nginx nginx -s reload`.
+# Identity (auth) and object storage (s3) hostnames are the edge's own and are
+# not here. One certificate covers the three hostnames below.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name musify.example.com musifyapi.example.com musifystream.example.com;
+    include /etc/nginx/snippets/acme-redirect.conf;
+}
+
+# Web player. Uploads are posted to its own form actions.
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name musify.example.com;
+    client_max_body_size 1024m;
+
+    # The OIDC callback answers with the session cookies (encrypted tokens),
+    # bigger than the 4k default response-header buffer.
+    proxy_buffer_size 32k;
+    proxy_buffers 8 32k;
+    proxy_busy_buffers_size 64k;
+    large_client_header_buffers 4 16k;
+
+    ssl_certificate     /etc/letsencrypt/live/musify.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/musify.example.com/privkey.pem;
+    include /etc/nginx/snippets/tls.conf;
+
+    location / {
+        set $upstream http://musify-web-player:3000;
+        proxy_pass $upstream;
+        include /etc/nginx/snippets/proxy.conf;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name musifyapi.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/musify.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/musify.example.com/privkey.pem;
+    include /etc/nginx/snippets/tls.conf;
+
+    # API reference and OpenAPI document: administrators only.
+    location ~ ^/(scalar|openapi)(/|$) {
+        include /etc/nginx/snippets/admin-allow.conf;
+        set $upstream http://musify-api:5111;
+        proxy_pass $upstream;
+        include /etc/nginx/snippets/proxy.conf;
+    }
+
+    location / {
+        set $upstream http://musify-api:5111;
+        proxy_pass $upstream;
+        include /etc/nginx/snippets/proxy.conf;
+    }
+}
+
+# Audio bytes. Buffering off keeps range requests (seeking) responsive.
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name musifystream.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/musify.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/musify.example.com/privkey.pem;
+    include /etc/nginx/snippets/tls.conf;
+
+    location / {
+        set $upstream http://musify-gateway:8081;
+        proxy_pass $upstream;
+        include /etc/nginx/snippets/proxy.conf;
+        proxy_buffering off;
+    }
+}

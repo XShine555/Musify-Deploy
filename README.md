@@ -129,11 +129,14 @@ domains:
 
 1. Bring up the `SharedServices` repo first, with its own `.env.prod` filled
    in. It creates the `infra-net` network this stack joins.
-2. Bring up its `edge/` (see SharedServices' README) and add Musify's
-   vhosts and certificate there (`edge/conf.d/musify.conf`). The five
-   public hostnames (web, api, stream, auth, s3) are independent: they
+2. Register Musify there: copy `config/shared-services/musify.env.example` to
+   SharedServices' `projects/musify.env` (fill it in) and run its `up` again.
+3. Bring up SharedServices' `edge/` (see its README), then copy
+   `config/edge/musify.conf.example` to its `edge/vhosts.d/musify.conf`, set
+   the hostnames and certificate, and reload. SharedServices serves auth and
+   s3 itself; Musify's three hostnames (web, api, stream) are independent and
    don't need to share a root domain.
-3. From this repository's root:
+4. From this repository's root:
 
 ```sh
 cp .env.prod.example .env.prod
@@ -207,7 +210,7 @@ and gateway; then start WebApp. API and worker wait for migrations, while API
 and gateway wait for stream-ticket keys. WebApp uses a dedicated
 `WEB_APP_SESSION_SECRET`. Service and container are both named `musify-web-player`: on the shared
 `infra-net` a service name is a DNS alias, so generic names (`api`, `gateway`,
-`web-app`) would clash with other projects. The SharedServices edge targets it; `SharedServices/edge/conf.d/musify.conf` targets that name.
+`web-app`) would clash with other projects. Musify's edge vhost (`config/edge/musify.conf.example`) targets that name.
 
 ## Notes
 

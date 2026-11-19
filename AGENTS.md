@@ -9,7 +9,7 @@ Musify's deployment. This file is the deployment policy for Deploy, Backend, and
   - One-shot init jobs: `wait-for-postgres`, `seaweedfs-init`, `keys-init`, `migrate`, `zitadel-init`.
   - Applications: `musify-api`, `worker`, `musify-gateway`, `musify-web-player`, behind the `apps` profile.
 - SharedServices is the parent and a prerequisite. It owns PostgreSQL, Zitadel, SeaweedFS, RabbitMQ, Jaeger, the network `infra-net`, and the public edge. Never copy one of them here.
-- Musify's public routing is `edge/conf.d/musify.conf` in SharedServices. Its credentials on shared services come from `projects/musify.env` there.
+- Musify registers itself on SharedServices; SharedServices knows nothing about Musify. Its public routing is `config/edge/musify.conf.example` here, copied to SharedServices' `edge/vhosts.d/`. Its credentials on shared services come from `config/shared-services/musify.env.example`, copied to SharedServices' `projects/musify.env`.
 - Use published Backend and WebApp images. Normal Compose files never build from source or need sibling checkouts. A source-build override is clearly named (`compose/overlays/local-build.yml`) and only for local development or the migration window.
 - Change infrastructure only when the requested work needs it.
 
@@ -29,7 +29,7 @@ Musify's deployment. This file is the deployment policy for Deploy, Backend, and
 - SharedServices is the parent. It owns every base service: edge (reverse proxy, TLS), identity, object storage, database, message broker, tracing. No business logic.
 - A project never runs its own copy of a base service. It joins the shared external network and runs only its own apps and init jobs. A new base service goes in the parent.
 - A project creates its own resources on the shared services (database and role, identity apps, bucket, broker vhost) with idempotent init jobs, safe on every `up` and after a volume reset. It never uses an admin account or touches another project's resources.
-- The parent does not know its consumers, except the edge: one site file per project (`edge/conf.d/<project>.conf`).
+- The parent does not know its consumers at all: no names, domains, upstreams or vhosts of a project live in it. A project registers itself by dropping its own files into the parent's `projects/` and `edge/vhosts.d/` and keeps the sources of those files in its own repo.
 - Dependencies go one way: project to parent. Projects never depend on each other. A dependency across Compose projects is documented and checked by a wait or init job, not by `depends_on`.
 - A service only one project needs stays in that project.
 
