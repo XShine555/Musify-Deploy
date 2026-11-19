@@ -8,8 +8,8 @@ Musify's deployment. This file is the deployment policy for Deploy, Backend, and
 - Runs only Musify's containers:
   - One-shot init jobs: `wait-for-postgres`, `seaweedfs-init`, `keys-init`, `migrate`, `zitadel-init`.
   - Applications: `musify-api`, `worker`, `musify-gateway`, `musify-web-player`, behind the `apps` profile.
-- SharedServices is the parent and a prerequisite. It owns PostgreSQL, Zitadel, SeaweedFS, RabbitMQ, Jaeger, the network `infra-net`, and the public edge. Never copy one of them here.
-- Musify registers itself on SharedServices; SharedServices knows nothing about Musify. Its public routing is `config/edge/musify.conf.example` here, copied to SharedServices' `edge/vhosts.d/`. Its credentials on shared services come from `config/shared-services/musify.env.example`, copied to SharedServices' `projects/musify.env`.
+- VPS Services is the parent and a prerequisite. It owns PostgreSQL, Zitadel, SeaweedFS, RabbitMQ, Jaeger, the network `infra-net`, and the public edge. Never copy one of them here.
+- Musify registers itself on VPS Services; VPS Services knows nothing about Musify. Its public routing is `config/edge/musify.conf.example` here, copied to VPS Services' `edge/vhosts.d/`. Its credentials on shared services come from `config/vps-services/musify.env.example`, copied to VPS Services' `projects/musify.env`.
 - Use published Backend and WebApp images. Normal Compose files never build from source or need sibling checkouts. A source-build override is clearly named (`compose/overlays/local-build.yml`) and only for local development or the migration window.
 - Change infrastructure only when the requested work needs it.
 
@@ -26,7 +26,7 @@ Musify's deployment. This file is the deployment policy for Deploy, Backend, and
 
 ### Parent and children
 
-- SharedServices is the parent. It owns every base service: edge (reverse proxy, TLS), identity, object storage, database, message broker, tracing. No business logic.
+- VPS Services is the parent. It owns every base service: edge (reverse proxy, TLS), identity, object storage, database, message broker, tracing. No business logic.
 - A project never runs its own copy of a base service. It joins the shared external network and runs only its own apps and init jobs. A new base service goes in the parent.
 - A project creates its own resources on the shared services (database and role, identity apps, bucket, broker vhost) with idempotent init jobs, safe on every `up` and after a volume reset. It never uses an admin account or touches another project's resources.
 - The parent does not know its consumers at all: no names, domains, upstreams or vhosts of a project live in it. A project registers itself by dropping its own files into the parent's `projects/` and `edge/vhosts.d/` and keeps the sources of those files in its own repo.
@@ -100,11 +100,11 @@ Environments:
 - Production: `compose.yml` + `compose/overlays/production.yml` (joins `infra-net`), with `--env-file .env.prod`.
 - Opt-in overlays, documented in the README: `ConnectedDevelopment`, `LocalBuild`, `RemoteIdentity`, `WebApp`, `Wsl2`.
 - A plain `up` starts only the init jobs (the usual dev setup, with the apps running from the IDE). Starting the apps in Docker is a second command with `--profile apps`: Compose interpolates `${AUTH_CLIENT_ID}` when a command starts, and `zitadel-init` writes the client ids into the env file. Keep this split and explain it wherever commands are documented.
-- This repo only starts, stops, or wipes Musify's own containers and volumes. Reset Zitadel or SeaweedFS from SharedServices.
+- This repo only starts, stops, or wipes Musify's own containers and volumes. Reset Zitadel or SeaweedFS from VPS Services.
 
 Deployment order:
 
-1. Confirm SharedServices and `infra-net` are ready.
+1. Confirm VPS Services and `infra-net` are ready.
 2. Run the init jobs (stream-ticket keys, storage bucket, OIDC config).
 3. Apply the selected Backend migrator image. Stop if it fails.
 4. Start the API, worker, and streaming gateway.
@@ -114,8 +114,8 @@ Releases and secrets:
 
 - Releases are selected independently with immutable image tags or digests. Record the chosen versions in the deployment environment or release config.
 - Never commit `.env`, production values, PATs, private keys, or session secrets. WebApp's session secret is separate from Backend credentials and is rotated through the deployment process.
-- Do not depend on where another repo is cloned. Use explicit mounts or secret inputs for external files (such as the path to SharedServices' Zitadel PAT folder).
-- Keep the shared edge's container name and network contract until it is migrated together with SharedServices.
+- Do not depend on where another repo is cloned. Use explicit mounts or secret inputs for external files (such as the path to VPS Services' Zitadel PAT folder).
+- Keep the shared edge's container name and network contract until it is migrated together with VPS Services.
 
 ## Verification
 

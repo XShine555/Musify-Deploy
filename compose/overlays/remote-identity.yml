@@ -1,4 +1,4 @@
-# Apply to the existing SharedServices compose project, not to Musify's stack.
+# Apply to the existing VPS Services compose project, not to Musify's stack.
 # Keep its original env file, project name, volumes, master key and database.
 services:
   zitadel:

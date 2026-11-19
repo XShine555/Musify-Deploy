@@ -1,8 +1,8 @@
 # Musify: base stack, shared by development and production.
 #
 # Postgres, Zitadel, SeaweedFS, RabbitMQ and Jaeger are NOT part of this
-# file. They're shared infrastructure that lives in ../../shared-services
-# and must already be running (see shared-services/README.md). This file only
+# file. They're shared infrastructure that lives in ../../vps-services
+# and must already be running (see vps-services/README.md). This file only
 # has what's specific to Musify: its own database, its own OIDC apps and
 # storage bucket (created against the shared instances below), and its own
 # apps.
@@ -36,7 +36,7 @@ x-backend-env: &backend-env
   PlayBack__AllowAnonymousListening: ${PLAYBACK_ALLOW_ANONYMOUS_LISTENING:-false}
   PlayBack__AnonymousFragmentSeconds: ${PLAYBACK_ANONYMOUS_FRAGMENT_SECONDS:-0}
   # POSTGRES_*, RABBITMQ_* and S3_* hold Musify's own credentials (the
-  # <PROJECT>_* values SharedServices' `provision` creates), never the admin
+  # <PROJECT>_* values VPS Services' `provision` creates), never the admin
   # accounts of the shared stack.
   Database__ConnectionString: "Host=${POSTGRES_HOST};Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
   MassTransit__Address: "rabbitmq://${RABBITMQ_HOST}:5672/${RABBITMQ_VHOST:-musify}"
@@ -55,10 +55,10 @@ x-backend-env: &backend-env
 services:
   # --- Shared-infrastructure bootstrap ---------------------------------------
 
-  # Waits for SharedServices' Postgres to accept connections before `migrate`
+  # Waits for VPS Services' Postgres to accept connections before `migrate`
   # runs. This replaces a `depends_on: postgres: condition: service_healthy`:
   # that only works within the same compose file, and Postgres now lives in a
-  # separate one (../../shared-services).
+  # separate one (../../vps-services).
   wait-for-postgres:
     image: postgres:17.11-alpine
     container_name: musify-wait-for-postgres
@@ -68,7 +68,7 @@ services:
         set -e
         deadline=$$(( $$(date +%s) + 60 ))
         until pg_isready -h ${POSTGRES_HOST} -p 5432 -U ${POSTGRES_USER} >/dev/null 2>&1; do
-          [ "$$(date +%s)" -lt "$$deadline" ] || { echo "postgres did not respond at ${POSTGRES_HOST}:5432. Is SharedServices running?" >&2; exit 1; }
+          [ "$$(date +%s)" -lt "$$deadline" ] || { echo "postgres did not respond at ${POSTGRES_HOST}:5432. Is VPS Services running?" >&2; exit 1; }
           sleep 2
         done
     restart: "no"
@@ -91,7 +91,7 @@ services:
         s3() { aws --endpoint-url ${S3_INTERNAL_URL} "$$@"; }
         deadline=$$(( $$(date +%s) + 60 ))
         until s3 s3api head-bucket --bucket ${S3_BUCKET} >/dev/null 2>&1 || s3 s3 mb s3://${S3_BUCKET} >/dev/null 2>&1; do
-          [ "$$(date +%s)" -lt "$$deadline" ] || { echo "could not reach or create bucket ${S3_BUCKET} at ${S3_INTERNAL_URL}. Is SharedServices running and are the S3 keys Musify's own?" >&2; exit 1; }
+          [ "$$(date +%s)" -lt "$$deadline" ] || { echo "could not reach or create bucket ${S3_BUCKET} at ${S3_INTERNAL_URL}. Is VPS Services running and are the S3 keys Musify's own?" >&2; exit 1; }
           sleep 2
         done
         s3 s3api head-bucket --bucket ${S3_BUCKET}
@@ -149,7 +149,7 @@ services:
       ZITADEL_DEV_MODE: ${ZITADEL_DEV_MODE:-false}
     volumes:
       # Only Musify's own folder of the shared output: its project-scoped PAT
-      # (PROJECT_OWNER of the Musify project, written by SharedServices'
+      # (PROJECT_OWNER of the Musify project, written by VPS Services'
       # `provision`). Never the instance-admin PAT nor other projects' PATs.
       - ${ZITADEL_ADMIN_PAT_DIR}/musify:/output:ro
     entrypoint: ["/bin/sh", "-c"]
@@ -183,7 +183,7 @@ services:
         echo "==> waiting for Musify's Zitadel PAT"
         deadline=$$(( $$(date +%s) + 180 ))
         while [ ! -s /output/zitadel.pat ]; do
-          [ "$$(date +%s)" -lt "$$deadline" ] || { echo "no zitadel.pat under ZITADEL_ADMIN_PAT_DIR/musify. SharedServices' provision creates it: check 'docker logs infra-provision'." >&2; exit 1; }
+          [ "$$(date +%s)" -lt "$$deadline" ] || { echo "no zitadel.pat under ZITADEL_ADMIN_PAT_DIR/musify. VPS Services' provision creates it: check 'docker logs infra-provision'." >&2; exit 1; }
           sleep 3
         done
         PAT=$$(tr -d '\r\n' </output/zitadel.pat)
@@ -208,9 +208,9 @@ services:
         echo "==> project"
         PROJECT_NAME=Musify
         PROJECT_ID=$$(api_call POST /projects/_search "$$(name_query "$$PROJECT_NAME")" | jq -r --arg n "$$PROJECT_NAME" '.result // [] | map(select(.name==$$n)) | first | .id // empty')
-        # SharedServices' `provision` creates the project; this account only
+        # VPS Services' `provision` creates the project; this account only
         # owns that one project, so it cannot create another.
-        [ -n "$$PROJECT_ID" ] || { echo "Zitadel project $$PROJECT_NAME not found. Run SharedServices' provision first." >&2; exit 1; }
+        [ -n "$$PROJECT_ID" ] || { echo "Zitadel project $$PROJECT_NAME not found. Run VPS Services' provision first." >&2; exit 1; }
         echo "  found (id $$PROJECT_ID)"
 
         find_app() { api_call POST "/projects/$$PROJECT_ID/apps/_search" "$$(name_query "$$1")" | jq -r --arg n "$$1" '.result // [] | map(select(.name==$$n)) | first | .id // empty'; }
@@ -393,7 +393,7 @@ services:
     profiles: [apps]
     image: ${WEB_APP_IMAGE:-musify-web-app:local}
     # Same as the service name: the DNS name on the shared infra-net, which
-    # SharedServices' public edge targets.
+    # VPS Services' public edge targets.
     container_name: musify-web-player
     depends_on:
       - musify-api

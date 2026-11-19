@@ -8,7 +8,7 @@ name: musify-dev
 #   docker compose -f compose.yml -f compose/overlays/development.yml -f compose/overlays/local-build.yml --profile apps up -d --build
 #
 # Postgres/Zitadel/SeaweedFS/RabbitMQ/Jaeger ports come from the separately
-# managed SharedServices development stack. See its README for setup details.
+# managed VPS Services development stack. See its README for setup details.
 # `host.docker.internal` resolves to the same address from the browser, from
 # apps on the host and from inside these containers, which is what makes the
 # OIDC issuer and the presigned S3 URLs valid in both run modes. `extra_hosts`

@@ -1,4 +1,4 @@
-# Musify's public vhosts on SharedServices' edge. Copy to SharedServices'
+# Musify's public vhosts on VPS Services' edge. Copy to VPS Services'
 # edge/vhosts.d/musify.conf, replace the hostnames and the certificate name
 # (certbot --cert-name), then `docker exec edge-nginx nginx -s reload`.
 # Identity (auth) and object storage (s3) hostnames are the edge's own and are
