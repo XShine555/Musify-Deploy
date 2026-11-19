@@ -1,6 +1,6 @@
 # Configure the independent WebApp image behind the existing web-app service
 # identity. Deploy consumes a published image; it does not build app source.
-# Apply after Compose.yml and the chosen Development/Production overlay.
+# Apply after compose.yml and the chosen Development/Production overlay.
 services:
   web-app:
     image: ${WEB_APP_IMAGE:-musify-web-app:local}

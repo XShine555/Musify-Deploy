@@ -1,7 +1,7 @@
 # Temporary connected-development build of the existing backend.
 # Keep NuGet auditing enabled; report NU1902/NU1903 without blocking this build.
 # Other warnings retain the backend's TreatWarningsAsErrors setting.
-# Build context: Backend/ (docker compose -f Compose.yml --profile apps build)
+# Build context: Backend/ (docker compose -f compose.yml --profile apps build)
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 

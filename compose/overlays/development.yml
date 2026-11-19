@@ -3,8 +3,8 @@ name: musify-dev
 # Development overlay: publishes Musify's own ports to the host so the .NET
 # apps and WebApp can run from the IDE.
 #
-#   docker compose -f Compose.yml -f Compose/Overlays/Development.yml up -d
-#   docker compose -f Compose.yml -f Compose/Overlays/Development.yml -f Compose/Overlays/LocalBuild.yml --profile apps up -d --build
+#   docker compose -f compose.yml -f compose/overlays/development.yml up -d
+#   docker compose -f compose.yml -f compose/overlays/development.yml -f compose/overlays/local-build.yml --profile apps up -d --build
 #
 # Postgres/Zitadel/SeaweedFS/RabbitMQ/Jaeger ports come from the separately
 # managed SharedServices development stack. See its README for setup details.
@@ -23,7 +23,7 @@ services:
   seaweedfs-init:
     extra_hosts: *host-alias
 
-  # zitadel-init (Compose.yml) edits whichever env file is mounted here.
+  # zitadel-init (compose.yml) edits whichever env file is mounted here.
   zitadel-init:
     extra_hosts: *host-alias
     volumes:

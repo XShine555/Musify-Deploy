@@ -5,22 +5,22 @@ services:
   migrate:
     build:
       context: ../BackEnd
-      dockerfile: Docker/Musify.Migrator.Dockerfile
+      dockerfile: docker/Musify.Migrator.Dockerfile
 
   api:
     build:
       context: ../BackEnd
-      dockerfile: Docker/Musify.Api.Dockerfile
+      dockerfile: docker/Musify.Api.Dockerfile
 
   worker:
     build:
       context: ../BackEnd
-      dockerfile: Docker/Musify.Worker.Dockerfile
+      dockerfile: docker/Musify.Worker.Dockerfile
 
   gateway:
     build:
       context: ../BackEnd
-      dockerfile: Docker/Musify.StreamingGateway.Dockerfile
+      dockerfile: docker/Musify.StreamingGateway.Dockerfile
 
   web-app:
     build:

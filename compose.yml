@@ -7,8 +7,8 @@
 # storage bucket (created against the shared instances below), and its own
 # apps.
 #
-#   dev   docker compose -f Compose.yml -f Compose/Overlays/Development.yml up -d
-#   prod  docker compose --env-file .Env.Prod -f Compose.yml -f Compose/Overlays/Production.yml up -d
+#   dev   docker compose -f compose.yml -f compose/overlays/development.yml up -d
+#   prod  docker compose --env-file .env.prod -f compose.yml -f compose/overlays/production.yml up -d
 #
 # The four application services sit behind the `apps` profile, so a plain
 # `up` runs only the one-shot bootstrap jobs (stream-ticket keys, database
@@ -22,7 +22,7 @@
 # maps `__` to `:`, so these override the matching appsettings.json sections.
 # POSTGRES_HOST / RABBITMQ_HOST / JAEGER_HOST differ between environments
 # (host.docker.internal in dev, the container name over infra-net in prod,
-# see .Env.Example / .Env.Prod.Example), same as PUBLIC_AUTH_URL/S3_PUBLIC_URL
+# see .env.example / .env.prod.example), same as PUBLIC_AUTH_URL/S3_PUBLIC_URL
 # already do.
 x-backend-env: &backend-env
   PlayBack__AllowAnonymousListening: ${PLAYBACK_ALLOW_ANONYMOUS_LISTENING:-false}
@@ -86,7 +86,7 @@ services:
     restart: "no"
 
   # One-shot: generates the RS256 key pair used to sign (API) and verify
-  # (Gateway) stream tickets, if it is not already in ./Keys. No host tools
+  # (Gateway) stream tickets, if it is not already in ./keys. No host tools
   # required, since openssl runs inside the container.
   keys-init:
     image: alpine:3.20
@@ -95,22 +95,22 @@ services:
     command:
       - |
         set -e
-        if [ -f /Keys/StreamPrivate.pem ] && [ -f /Keys/StreamPublic.pem ]; then
+        if [ -f /keys/stream-private.pem ] && [ -f /keys/stream-public.pem ]; then
           echo "stream-ticket keys already present"
         else
           apk add --no-cache openssl >/dev/null
-          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out /Keys/StreamPrivate.pem
-          openssl rsa -in /Keys/StreamPrivate.pem -pubout -out /Keys/StreamPublic.pem
-          chmod 644 /Keys/StreamPublic.pem
-          chmod 600 /Keys/StreamPrivate.pem
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out /keys/stream-private.pem
+          openssl rsa -in /keys/stream-private.pem -pubout -out /keys/stream-public.pem
+          chmod 644 /keys/stream-public.pem
+          chmod 600 /keys/stream-private.pem
           echo "generated stream-ticket keys"
         fi
     volumes:
-      - ./Keys:/Keys
+      - ./keys:/keys
     restart: "no"
 
   # One-shot: applies the EF Core migrations, then exits. See
-  # Docker/Musify.Migrator.Dockerfile in the Backend repository.
+  # docker/Musify.Migrator.Dockerfile in the Backend repository.
   migrate:
     image: ${BACKEND_MIGRATOR_IMAGE:-musify-backend-migrator:local}
     container_name: musify-migrate
@@ -316,7 +316,7 @@ services:
       ASPNETCORE_ENVIRONMENT: ${DOTNET_ENVIRONMENT}
       ASPNETCORE_URLS: http://+:5111
       StreamGateway__PublicBaseUrl: ${PUBLIC_STREAM_URL}
-      StreamTicket__PrivateKeyPath: /Keys/StreamPrivate.pem
+      StreamTicket__PrivateKeyPath: /keys/stream-private.pem
       Workers__Routes__TemporaryFilesDirectory: /tmp/musify
       # AUTH_CLIENT_ID is written to the env file by the zitadel-init service.
       Authentication__MetadataAddress: "${PUBLIC_AUTH_URL}/.well-known/openid-configuration"
@@ -331,7 +331,7 @@ services:
       Authentication__Scopes__2: email
       Authentication__RequireHttpsMetadata: ${AUTH_REQUIRE_HTTPS}
     volumes:
-      - ./Keys:/Keys:ro
+      - ./keys:/keys:ro
     restart: unless-stopped
 
   worker:
@@ -360,12 +360,12 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: ${DOTNET_ENVIRONMENT}
       ASPNETCORE_URLS: http://+:8081
-      StreamTicket__PublicKeyPath: /Keys/StreamPublic.pem
+      StreamTicket__PublicKeyPath: /keys/stream-public.pem
       ReverseProxy__Clusters__seaweed-filer__Destinations__filer__Address: "http://${SEAWEEDFS_HOST}:8888/"
       ReverseProxy__Routes__media__Transforms__0__PathPattern: "/buckets/${S3_BUCKET}/{**rest}"
       Cors__AllowedOrigins__0: ${PUBLIC_WEB_URL}
     volumes:
-      - ./Keys:/Keys:ro
+      - ./keys:/keys:ro
     restart: unless-stopped
 
   web-app:

@@ -7,10 +7,10 @@ This stack builds the independent SvelteKit client from the sibling `WebApp` rep
 Start SharedServices first. Then run the commands from the Deploy repository root:
 
 ```powershell
-docker compose --env-file .env -f Compose.yml -f Compose/Overlays/ConnectedDevelopment.yml -f Compose/Overlays/WebApp.yml --profile apps up -d --build api worker gateway web-app development-edge
+docker compose --env-file .env -f compose.yml -f compose/overlays/connected-development.yml -f compose/overlays/web-app.yml --profile apps up -d --build api worker gateway web-app development-edge
 ```
 
-The explicit service list avoids the administrative `zitadel-init` job. Existing credentials and registrations are reused. Database migrations remain idempotent and keys are retained in the ignored `Keys/` directory. The connected overlay uses the shared `infra-net` network and the project's actual RabbitMQ virtual host.
+The explicit service list avoids the administrative `zitadel-init` job. Existing credentials and registrations are reused. Database migrations remain idempotent and keys are retained in the ignored `keys/` directory. The connected overlay uses the shared `infra-net` network and the project's actual RabbitMQ virtual host.
 
 | Address                                 | Purpose                                                                              |
 | --------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -29,7 +29,7 @@ The `remote` profile runs a Cloudflare Quick Tunnel to `development-edge:8080`. 
 Remote mode registers the tunnel's public origin on the existing Musify Web OIDC application and configures Zitadel's issuer/login URLs to use that HTTPS origin. The client, API issuer metadata, S3 signing endpoint and stream origin use the same reachable origin. Existing local callbacks remain registered. The worker uses its private S3 endpoint for processing operations. Do not rewrite a signed storage path/Host.
 
 ```powershell
-docker compose --env-file .env -f Compose.yml -f Compose/Overlays/ConnectedDevelopment.yml -f Compose/Overlays/WebApp.yml --profile apps --profile remote up -d --no-deps development-tunnel
+docker compose --env-file .env -f compose.yml -f compose/overlays/connected-development.yml -f compose/overlays/web-app.yml --profile apps --profile remote up -d --no-deps development-tunnel
 docker logs musify-development-tunnel
 ```
 
@@ -39,13 +39,13 @@ Synchronize the running tunnel after startup or a hostname change. Pass the loca
 .\Scripts\SyncRemoteDevelopment.ps1 -InfrastructurePath 'C:\path\to\SharedServices'
 ```
 
-The script reads the latest hostname from the running connector, updates only the existing Musify Web application's callbacks and the instance Login V2 URL, and applies `Compose/Overlays/RemoteIdentity.yml` to the existing `infra-dev` project. Its database, master key, users, volumes and clients remain intact. Administrative requests use loopback and the existing PAT files without printing or copying them. Existing client IDs/secrets and session credentials remain unchanged. The script removes its previous ephemeral callback when the hostname rotates, preserves local callbacks, checks HTTPS discovery, rebuilds Musify's own services and reloads the proxy to refresh container addresses. Re-running it with the current hostname has been verified.
+The script reads the latest hostname from the running connector, updates only the existing Musify Web application's callbacks and the instance Login V2 URL, and applies `compose/overlays/remote-identity.yml` to the existing `infra-dev` project. Its database, master key, users, volumes and clients remain intact. Administrative requests use loopback and the existing PAT files without printing or copying them. Existing client IDs/secrets and session credentials remain unchanged. The script removes its previous ephemeral callback when the hostname rotates, preserves local callbacks, checks HTTPS discovery, rebuilds Musify's own services and reloads the proxy to refresh container addresses. Re-running it with the current hostname has been verified.
 
 The instance issuer change also affects other projects sharing this development identity provider. Their old issuer configurations must be synchronized before those clients are used; no other project client or user was edited by this operation. This overlay is for this shared development instance, not a separate production deployment.
 
 Object transfers accept either S3 presigned query authentication or the backend SDK's AWS4 authorization header for GET/HEAD/PUT. SeaweedFS validates the signature; unsigned and forged requests are rejected. This allows the API to verify upload metadata with signed HEAD while bucket listings remain blocked.
 
-The generated URL is runtime state in ignored `.Env.RemoteUrl`. Quick Tunnel hostnames change when the connector starts again; the matching origin/issuer/registrations must be synchronized after a change. Quick Tunnel names are assigned randomly by Cloudflare and cannot be chosen. Restarting the connector replaces an unsuitable name, but does not provide a stable branded address. A persistent branded hostname requires a named tunnel configured with a Cloudflare account and a controlled domain. Always run the synchronization script after rotating the connector before sharing the new link. Quick Tunnels have no uptime guarantee, and this edge caps requests at 100 MB. See [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) and [Zitadel external access](https://zitadel.com/docs/self-hosting/manage/custom-domain).
+The generated URL is runtime state in ignored `.env.remote-url`. Quick Tunnel hostnames change when the connector starts again; the matching origin/issuer/registrations must be synchronized after a change. Quick Tunnel names are assigned randomly by Cloudflare and cannot be chosen. Restarting the connector replaces an unsuitable name, but does not provide a stable branded address. A persistent branded hostname requires a named tunnel configured with a Cloudflare account and a controlled domain. Always run the synchronization script after rotating the connector before sharing the new link. Quick Tunnels have no uptime guarantee, and this edge caps requests at 100 MB. See [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) and [Zitadel external access](https://zitadel.com/docs/self-hosting/manage/custom-domain).
 
 Stop only the remote connector without deleting data or stopping the shared infrastructure:
 
@@ -79,7 +79,7 @@ Sources: [ImageSharp licensing and key requirements](https://docs.sixlabors.com/
 
 ### Temporary development deployment with the existing ImageSharp version
 
-The user requested rebuilding and deploying now while deferring the image-library decision. Connected development therefore uses `Api.ConnectedDevelopment.Dockerfile` and `Worker.ConnectedDevelopment.Dockerfile` in `Docker/ConnectedDevelopment/`, with ImageSharp 2.1.13 unchanged. Restore and publish pass `WarningsNotAsErrors=NU1902%3BNU1903`: NuGet auditing remains enabled and reports the known moderate/high-severity vulnerabilities, while those two codes do not fail this temporary development build. Other warnings remain subject to the backend's original policy. The original backend Dockerfiles and package references are untouched; production builds must not use these development Dockerfiles. Replace this exception once a corrected image-library dependency is selected and licensed.
+The user requested rebuilding and deploying now while deferring the image-library decision. Connected development therefore uses `Api.ConnectedDevelopment.Dockerfile` and `Worker.ConnectedDevelopment.Dockerfile` in `docker/connected-development/`, with ImageSharp 2.1.13 unchanged. Restore and publish pass `WarningsNotAsErrors=NU1902%3BNU1903`: NuGet auditing remains enabled and reports the known moderate/high-severity vulnerabilities, while those two codes do not fail this temporary development build. Other warnings remain subject to the backend's original policy. The original backend Dockerfiles and package references are untouched; production builds must not use these development Dockerfiles. Replace this exception once a corrected image-library dependency is selected and licensed.
 
 `CONNECTED_DOCKERFILE_ROOT` in the ignored environment points to this checkout's `` directory when `CONNECTED_BACKEND_CONTEXT` points to the external compatible source tree. Its fallback `../Deploy` supports the default local backend context. No library license was purchased or changed, no URL was rotated, and no database migration or rollback was performed. Functional login, Home, upload and playback validation is left to the user as requested.
 

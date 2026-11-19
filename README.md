@@ -1,12 +1,12 @@
 # Deploy
 
-WebApp has a [connected development guide](Docs/ConnectedDevelopment.md), using SharedServices and the existing OIDC client with the `Compose/Overlays/ConnectedDevelopment.yml` and `Compose/Overlays/WebApp.yml` overlays. It includes the restricted remote-testing edge and optional tunnel.
+WebApp has a [connected development guide](docs/connected-development.md), using SharedServices and the existing OIDC client with the `compose/overlays/connected-development.yml` and `compose/overlays/web-app.yml` overlays. It includes the restricted remote-testing edge and optional tunnel.
 
 The deployment and infrastructure rules for this repository and the Backend
 and WebApp services are in [AGENTS.md](AGENTS.md). Chat responses about
 deployment work follow [CHAT.md](CHAT.md).
 
-See the [Deploy documentation index](Docs/README.md) for service architecture and connected-development guidance.
+See the [Deploy documentation index](docs/README.md) for service architecture and connected-development guidance.
 
 Everything needed to run Musify itself, in development and in production,
 from the same set of compose files, no wrapper scripts, just `docker
@@ -19,10 +19,10 @@ wherever you actually cloned it.
 
 | File                 | Role                                                                                                                          |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `Compose.yml`        | Musify's own services, including the one-shot bootstrap jobs. No published ports, no domains, no environment-specific values. |
-| `Compose/Overlays/Development.yml` | Development overlay: publishes Musify's ports to the host. |
-| `Compose/Overlays/Production.yml` | Production overlay: joins SharedServices' `infra-net` network. |
-| `.env` / `.Env.Prod` | The values Compose interpolates. Not versioned; templates in `.Env.Example` / `.Env.Prod.Example`. |
+| `compose.yml`        | Musify's own services, including the one-shot bootstrap jobs. No published ports, no domains, no environment-specific values. |
+| `compose/overlays/development.yml` | Development overlay: publishes Musify's ports to the host. |
+| `compose/overlays/production.yml` | Production overlay: joins SharedServices' `infra-net` network. |
+| `.env` / `.env.prod` | The values Compose interpolates. Not versioned; templates in `.env.example` / `.env.prod.example`. |
 
 The four applications (`api`, `worker`, `gateway`, `web-app`) sit behind
 the `apps` compose profile, so a plain `up` starts only the one-shot
@@ -31,13 +31,13 @@ IDE.
 
 ### The one-shot bootstrap jobs
 
-Five bootstrap services in `Compose.yml` run once and exit. Start them with the
+Five bootstrap services in `compose.yml` run once and exit. Start them with the
 base file and the chosen environment overlay:
 
 | Service             | Does                                                                                                                                                                                              |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `wait-for-postgres` | Waits for SharedServices' Postgres to accept connections. Replaces an in-file health-check `depends_on`, which only works within the same compose file.                                          |
-| `keys-init`         | Generates the RS256 stream-ticket key pair in `./Keys`, if it is not there already.                                                                                                               |
+| `keys-init`         | Generates the RS256 stream-ticket key pair in `./keys`, if it is not there already.                                                                                                               |
 | `migrate`           | Applies the EF Core migrations from the Backend migrator image.                                                                       |
 | `seaweedfs-init`    | Creates Musify's own bucket on the shared SeaweedFS, if it doesn't exist yet.                                                                                                                     |
 | `zitadel-init`      | Creates the Musify project and its OIDC apps in the shared Zitadel (or reuses them), then writes `AUTH_CLIENT_ID` / `WEB_CLIENT_ID` / `WEB_CLIENT_SECRET` / `NATIVE_CLIENT_ID` into the env file. |
@@ -60,8 +60,8 @@ cloned it (see its own README for the exact command). Then, from this
 repository's root:
 
 ```sh
-docker compose -f Compose.yml -f Compose/Overlays/Development.yml -f Compose/Overlays/LocalBuild.yml up -d --build
-docker compose -f Compose.yml -f Compose/Overlays/Development.yml -f Compose/Overlays/LocalBuild.yml --profile apps up -d --build
+docker compose -f compose.yml -f compose/overlays/development.yml -f compose/overlays/local-build.yml up -d --build
+docker compose -f compose.yml -f compose/overlays/development.yml -f compose/overlays/local-build.yml --profile apps up -d --build
 ```
 
 The first command starts Musify's own bootstrap jobs (Postgres wait, keys,
@@ -112,8 +112,8 @@ address SharedServices' own dev ports are published on.
 ### Resetting
 
 ```sh
-docker compose -f Compose.yml -f Compose/Overlays/Development.yml down          # stop, keep data
-docker compose -f Compose.yml -f Compose/Overlays/Development.yml down -v       # stop, wipe Musify's own volumes
+docker compose -f compose.yml -f compose/overlays/development.yml down          # stop, keep data
+docker compose -f compose.yml -f compose/overlays/development.yml down -v       # stop, wipe Musify's own volumes
 ```
 
 This only touches Musify's own containers and volumes. Resetting Zitadel or
@@ -137,19 +137,19 @@ domains:
 3. From this repository's root:
 
 ```sh
-cp .Env.Prod.Example .Env.Prod
+cp .env.prod.example .env.prod
 ```
 
 Replace every `*.example.com` with your domains (they must match the
 edge's vhosts) and every `CHANGE_ME` with a random value
-(`openssl rand -hex 24`). `chmod 600 .Env.Prod`.
+(`openssl rand -hex 24`). `chmod 600 .env.prod`.
 
 Then:
 
 ```sh
-docker compose --env-file .Env.Prod -f Compose.yml -f Compose/Overlays/Production.yml up -d
-docker compose --env-file .Env.Prod -f Compose.yml -f Compose/Overlays/Production.yml --profile apps pull
-docker compose --env-file .Env.Prod -f Compose.yml -f Compose/Overlays/Production.yml --profile apps up -d
+docker compose --env-file .env.prod -f compose.yml -f compose/overlays/production.yml up -d
+docker compose --env-file .env.prod -f compose.yml -f compose/overlays/production.yml --profile apps pull
+docker compose --env-file .env.prod -f compose.yml -f compose/overlays/production.yml --profile apps up -d
 ```
 
 The first command starts Musify's bootstrap jobs (`zitadel-init` and
@@ -157,7 +157,7 @@ The first command starts Musify's bootstrap jobs (`zitadel-init` and
 URLs, so the edge has to be serving them by then). The next command pulls the
 selected published application images, then the final command starts the
 applications with the OIDC client ids produced by bootstrap. For updates, set
-the new immutable image tags in `.Env.Prod`, pull, and run the `up` command; do
+the new immutable image tags in `.env.prod`, pull, and run the `up` command; do
 not build production images from a developer checkout.
 
 Nothing in this stack publishes a port; everything is reachable only on the
@@ -167,7 +167,7 @@ internal `infra-net` network, through the edge.
 
 There is no deployment workflow now. When one is added, make it deploy immutable
 images built by Backend and WebApp, not source built from a developer checkout.
-Keep the production `.Env.Prod` on the server and out of source
+Keep the production `.env.prod` on the server and out of source
 control. Configure repository destinations and image-publishing credentials
 before switching the production workflow.
 
@@ -177,22 +177,22 @@ before switching the production workflow.
 
 ```
 Deploy/
-├─ Compose.yml                     # bootstrap jobs and application services
-├─ Compose/Overlays/               # Development, Production, and optional variants
-├─ Config/Edge/                    # connected-development edge configuration
-├─ Docker/ConnectedDevelopment/    # development-only image build files
-├─ Scripts/                        # bounded deployment automation
-├─ Docs/                           # maintained project docs; local notes and plans are ignored
-├─ .Env.Example / .Env.Prod.Example
-└─ Keys/                           # RS256 stream-ticket key pair (generated)
+├─ compose.yml                     # bootstrap jobs and application services
+├─ compose/overlays/               # Development, Production, and optional variants
+├─ config/edge/                    # connected-development edge configuration
+├─ docker/connected-development/    # development-only image build files
+├─ scripts/                        # bounded deployment automation
+├─ docs/                           # maintained project docs; local notes and plans are ignored
+├─ .env.example / .env.prod.example
+└─ keys/                           # RS256 stream-ticket key pair (generated)
 ```
 
 The standalone `Deploy` repository consumes published images from the
 `Backend` and `WebApp` repositories. It has no application source build
-contexts. The current combined checkout uses `Compose/Overlays/LocalBuild.yml` as a
+contexts. The current combined checkout uses `compose/overlays/local-build.yml` as a
 temporary compatibility override until those image publishing pipelines are
 active. Connected local development keeps its explicit source-build override
-in `Compose/Overlays/ConnectedDevelopment.yml`.
+in `compose/overlays/connected-development.yml`.
 
 ### Independent image inputs
 
@@ -215,7 +215,7 @@ migrated; `SharedServices/Edge/Sites/Musify.conf` still targets that name.
 - **S3 credentials, the Postgres admin user, the RabbitMQ user and the
   Zitadel masterkey** all live in SharedServices' own `.env`/`.env.prod` now.
   Deploy env files only duplicate the values that have to match (see
-  the comments in `.Env.Example`).
+  the comments in `.env.example`).
 - **Zitadel** runs `start-from-init`, which is idempotent: the same command
   works on an empty volume and on an existing one.
 - **Re-running `zitadel-init`, `seaweedfs-init` or `migrate`** is safe: they
@@ -231,7 +231,3 @@ Set `PLAYBACK_ALLOW_ANONYMOUS_LISTENING=true` and `PLAYBACK_ANONYMOUS_FRAGMENT_S
 `AUTH_AUDIENCE` is the Musify Zitadel project ID and is separate from `AUTH_CLIENT_ID`, which identifies the Scalar OIDC application. Bootstrap writes both values. Existing installations should set the audience from the current project before recreating the API. Keep issuer and audience validation enabled; stale client IDs from an older identity database must not be reused after an infrastructure reset. WebApp client credentials must belong to that same current project.
 
 The public Native application uses authorization code with PKCE and no client secret. New registrations include `http://127.0.0.1:17453/callback`, the legacy `musify://callback`, and Avalonia Android's `com.musify.app://oauth/callback`. Existing registrations are reused; add the Android callback to an older registration without removing its other callbacks. Configure the Windows Native client through its ignored `Properties/launchSettings.json`, using `NATIVE_CLIENT_ID` and the API project audience scope. No WebApp secret belongs in Native.
-
-## Verification
-
-Run `bash Scripts/Verify.sh` from the repository root before finishing a change. See `AGENTS.md` for the list of steps.

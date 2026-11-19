@@ -10,7 +10,7 @@ Musify's deployment. This file is the deployment policy for Deploy, Backend, and
   - Applications: `api`, `worker`, `gateway`, `web-app`, behind the `apps` profile.
 - SharedServices is the parent and a prerequisite. It owns PostgreSQL, Zitadel, SeaweedFS, RabbitMQ, Jaeger, the network `infra-net`, and the public edge. Never copy one of them here.
 - Musify's public routing is `Edge/Sites/Musify.conf` in SharedServices. Its credentials on shared services come from the `MUSIFY_*` settings there.
-- Use published Backend and WebApp images. Normal Compose files never build from source or need sibling checkouts. A source-build override is clearly named (`Compose/Overlays/LocalBuild.yml`) and only for local development or the migration window.
+- Use published Backend and WebApp images. Normal Compose files never build from source or need sibling checkouts. A source-build override is clearly named (`compose/overlays/local-build.yml`) and only for local development or the migration window.
 - Change infrastructure only when the requested work needs it.
 
 ## General rules
@@ -18,7 +18,7 @@ Musify's deployment. This file is the deployment policy for Deploy, Backend, and
 - Write all technical text in English. Use `-`, never the em dash.
 - Never commit secrets, keys, tokens, or real connection strings.
 - Comment only a decision, constraint, or workaround that the file cannot show.
-- Folder and file names are PascalCase with a lowercase extension (`Compose/Overlays/Production.yml`, `Scripts/Verify.sh`). No hyphens, underscores, or spaces. Names a tool requires stay as they are (`README.md`, `AGENTS.md`, `compose.yml`, `Dockerfile`, `.env*`, leading-dot names).
+- Folder and file names follow the standard conventions: lowercase `kebab-case` for folders and files (`compose/overlays/production.yml`, `scripts/sync-remote-development.ps1`), with no spaces. Names a tool requires keep their form (`README.md`, `AGENTS.md`, `compose.yml`, `Dockerfile` and `*.Dockerfile`, `.env*`, leading-dot names).
 - Shell scripts are small and POSIX-compatible, start with `set -eu`, and never report success after a failed step.
 - Line endings are LF.
 
@@ -37,8 +37,8 @@ Musify's deployment. This file is the deployment policy for Deploy, Backend, and
 
 - One Compose file per concern, one overlay per environment, joined with `-f`:
   - `compose.yml`: base, production shape. No published ports, domains, or dev tools.
-  - `Compose/Overlays/<Environment>.yml`: only the difference (ports, hostnames, dev services, source builds).
-- Two modes, Development and Production, one documented command each: `docker compose -f compose.yml -f Compose/Overlays/Development.yml up -d`. Prefer profiles and overlays to wrapper scripts. Split commands only for bootstrap order, security, or an external prerequisite, and say why.
+  - `compose/overlays/<environment>.yml`: only the difference (ports, hostnames, dev services, source builds).
+- Two modes, Development and Production, one documented command each: `docker compose -f compose.yml -f compose/overlays/development.yml up -d`. Prefer profiles and overlays to wrapper scripts. Split commands only for bootstrap order, security, or an external prerequisite, and say why.
 - Development: few setup steps, data kept across restarts, safe local defaults. Production: no dev tools, source mounts, or debug settings.
 - Set `name:` on every Compose project.
 - A source-build override is its own overlay, for local development only. Normal files use published images.
@@ -87,8 +87,8 @@ Musify's deployment. This file is the deployment policy for Deploy, Backend, and
 
 Environments:
 
-- Development: `compose.yml` + `Compose/Overlays/Development.yml` (publishes Musify's ports).
-- Production: `compose.yml` + `Compose/Overlays/Production.yml` (joins `infra-net`), with `--env-file .env.prod`.
+- Development: `compose.yml` + `compose/overlays/development.yml` (publishes Musify's ports).
+- Production: `compose.yml` + `compose/overlays/production.yml` (joins `infra-net`), with `--env-file .env.prod`.
 - Opt-in overlays, documented in the README: `ConnectedDevelopment`, `LocalBuild`, `RemoteIdentity`, `WebApp`, `Wsl2`.
 - A plain `up` starts only the init jobs (the usual dev setup, with the apps running from the IDE). Starting the apps in Docker is a second command with `--profile apps`: Compose interpolates `${AUTH_CLIENT_ID}` when a command starts, and `zitadel-init` writes the client ids into the env file. Keep this split and explain it wherever commands are documented.
 - This repo only starts, stops, or wipes Musify's own containers and volumes. Reset Zitadel or SeaweedFS from SharedServices.
@@ -110,7 +110,7 @@ Releases and secrets:
 
 ## Verification
 
-- Run `bash Scripts/Verify.sh` before finishing. It runs `docker compose config -q` for development (`.env.example` + `Compose/Overlays/Development.yml`) and production (`.env.prod.example` + `Compose/Overlays/Production.yml`) with the `apps` profile. Without Docker the steps are skipped with a message. This checks syntax and interpolation, not a deployment.
+- Before finishing, run `docker compose config -q` for development (`--env-file .env.example -f compose.yml -f compose/overlays/development.yml --profile apps`) and production (`--env-file .env.prod.example -f compose.yml -f compose/overlays/production.yml --profile apps`). This checks syntax and interpolation, not a deployment.
 - Update the README when image names, ports, env variables, init job behavior, health checks, or rollout order change.
 - Never say a deployment succeeded until the images, init jobs, migrations, health, and public routing are checked.
 

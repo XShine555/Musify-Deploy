@@ -9,7 +9,7 @@ $composeRoot = Join-Path $projectRoot 'Compose'
 $overlayRoot = Join-Path $composeRoot 'Overlays'
 $infrastructureRoot = (Resolve-Path -LiteralPath $InfrastructurePath).Path
 $environmentPath = Join-Path $projectRoot '.env'
-$remoteStatePath = Join-Path $projectRoot '.Env.RemoteUrl'
+$remoteStatePath = Join-Path $projectRoot '.env.remote-url'
 
 function Invoke-Docker {
     param([string[]]$DockerArguments)
@@ -148,7 +148,7 @@ try {
         throw 'Public discovery does not match the configured HTTPS issuer.'
     }
 
-    Invoke-Docker -DockerArguments @('compose', '--env-file', $environmentPath, '-f', (Join-Path $projectRoot 'Compose.yml'), '-f', (Join-Path $overlayRoot 'ConnectedDevelopment.yml'), '-f', (Join-Path $overlayRoot 'WebApp.yml'), '--profile', 'apps', 'up', '-d', '--no-deps', '--build', 'api', 'worker', 'gateway', 'web-app')
+    Invoke-Docker -DockerArguments @('compose', '--env-file', $environmentPath, '-f', (Join-Path $projectRoot 'compose.yml'), '-f', (Join-Path $overlayRoot 'ConnectedDevelopment.yml'), '-f', (Join-Path $overlayRoot 'WebApp.yml'), '--profile', 'apps', 'up', '-d', '--no-deps', '--build', 'api', 'worker', 'gateway', 'web-app')
     Invoke-Docker -DockerArguments @('exec', 'musify-development-edge', 'nginx', '-s', 'reload')
 } finally {
     Pop-Location
