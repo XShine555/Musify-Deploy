@@ -3,8 +3,7 @@
 WebApp has a [connected development guide](docs/connected-development.md), using SharedServices and the existing OIDC client with the `compose/overlays/connected-development.yml` and `compose/overlays/web-app.yml` overlays. It includes the restricted remote-testing edge and optional tunnel.
 
 The deployment and infrastructure rules for this repository and the Backend
-and WebApp services are in [AGENTS.md](AGENTS.md). Chat responses about
-deployment work follow [CHAT.md](CHAT.md).
+and WebApp services are in [AGENTS.md](AGENTS.md).
 
 See the [Deploy documentation index](docs/README.md) for service architecture and connected-development guidance.
 
@@ -24,7 +23,7 @@ wherever you actually cloned it.
 | `compose/overlays/production.yml` | Production overlay: joins SharedServices' `infra-net` network. |
 | `.env` / `.env.prod` | The values Compose interpolates. Not versioned; templates in `.env.example` / `.env.prod.example`. |
 
-The four applications (`api`, `worker`, `gateway`, `web-app`) sit behind
+The four applications (`musify-api`, `worker`, `musify-gateway`, `musify-web-player`) sit behind
 the `apps` compose profile, so a plain `up` starts only the one-shot
 bootstrap jobs, the usual development setup, with the apps running from the
 IDE.
@@ -124,14 +123,14 @@ SeaweedFS is done from the `SharedServices` repo instead.
 ## Production
 
 Musify doesn't run its own nginx: the shared edge in SharedServices
-(`Edge/`) owns host ports 80/443, terminates TLS for every project's domains
+(`edge/`) owns host ports 80/443, terminates TLS for every project's domains
 and proxies to Musify's containers over `infra-net`. On a server with
 domains:
 
 1. Bring up the `SharedServices` repo first, with its own `.env.prod` filled
    in. It creates the `infra-net` network this stack joins.
-2. Bring up its `Edge/` (see SharedServices' README) and add Musify's
-   vhosts and certificate there (`Edge/Sites/Musify.conf`). The five
+2. Bring up its `edge/` (see SharedServices' README) and add Musify's
+   vhosts and certificate there (`edge/conf.d/musify.conf`). The five
    public hostnames (web, api, stream, auth, s3) are independent: they
    don't need to share a root domain.
 3. From this repository's root:
@@ -206,16 +205,17 @@ The production order is: start `SharedServices` first; run Deploy's keys,
 bucket and OIDC bootstrap; apply the Backend migrator image; start API, worker
 and gateway; then start WebApp. API and worker wait for migrations, while API
 and gateway wait for stream-ticket keys. WebApp uses a dedicated
-`WEB_APP_SESSION_SECRET`. The Compose service is named `web-app`. Keep the
-container name `musify-web-player` until the SharedServices edge upstream is
-migrated; `SharedServices/Edge/Sites/Musify.conf` still targets that name.
+`WEB_APP_SESSION_SECRET`. Service and container are both named `musify-web-player`: on the shared
+`infra-net` a service name is a DNS alias, so generic names (`api`, `gateway`,
+`web-app`) would clash with other projects. The SharedServices edge targets it; `SharedServices/edge/conf.d/musify.conf` targets that name.
 
 ## Notes
 
-- **S3 credentials, the Postgres admin user, the RabbitMQ user and the
-  Zitadel masterkey** all live in SharedServices' own `.env`/`.env.prod` now.
-  Deploy env files only duplicate the values that have to match (see
-  the comments in `.env.example`).
+- **Admin credentials and the Zitadel masterkey** live only in SharedServices'
+  own `.env`/`.env.prod`. Deploy env files hold Musify's own credentials (the
+  `projects/musify.env` values SharedServices' `provision` creates: Postgres role
+  `musify`, RabbitMQ user and vhost `musify`, its S3 identity limited to its
+  bucket, and its project-scoped Zitadel PAT), never the admin accounts.
 - **Zitadel** runs `start-from-init`, which is idempotent: the same command
   works on an empty volume and on an existing one.
 - **Re-running `zitadel-init`, `seaweedfs-init` or `migrate`** is safe: they

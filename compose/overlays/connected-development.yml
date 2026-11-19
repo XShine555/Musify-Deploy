@@ -19,7 +19,7 @@ services:
       context: ${CONNECTED_BACKEND_CONTEXT:-../BackEnd}
     container_name: musify-connected-migrate
 
-  api:
+  musify-api:
     build:
       context: ${CONNECTED_BACKEND_CONTEXT:-../BackEnd}
       dockerfile: ${CONNECTED_DOCKERFILE_ROOT:-../Deploy}/docker/connected-development/Api.ConnectedDevelopment.Dockerfile
@@ -41,13 +41,13 @@ services:
       InfrastructureStorage__Address: ${S3_INTERNAL_URL}
       InfrastructureStorage__UseHttp: "true"
 
-  gateway:
+  musify-gateway:
     build:
       context: ${CONNECTED_BACKEND_CONTEXT:-../BackEnd}
     ports:
       - 127.0.0.1:8081:8081
 
-  web-app:
+  musify-web-player:
     build:
       context: ${CONNECTED_WEB_APP_CONTEXT:-../WebApp}
       dockerfile: Dockerfile
@@ -70,7 +70,7 @@ services:
       start_period: 10s
       retries: 3
 
-  development-edge:
+  musify-development-edge:
     profiles: [apps]
     image: nginx:1.27-alpine
     container_name: musify-development-edge
@@ -81,8 +81,8 @@ services:
       # Let Docker clients reach the same OIDC issuer through host.docker.internal.
       - 172.17.0.1:8088:8080
     depends_on:
-      - web-app
-      - gateway
+      - musify-web-player
+      - musify-gateway
     healthcheck:
       test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8080/auth]
       interval: 15s
@@ -90,11 +90,11 @@ services:
       retries: 3
     restart: unless-stopped
 
-  development-tunnel:
+  musify-development-tunnel:
     profiles: [remote]
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2025.11.1
     container_name: musify-development-tunnel
-    command: tunnel --no-autoupdate --protocol http2 --url http://development-edge:8080
+    command: tunnel --no-autoupdate --protocol http2 --url http://musify-development-edge:8080
     depends_on:
-      - development-edge
+      - musify-development-edge
     restart: unless-stopped

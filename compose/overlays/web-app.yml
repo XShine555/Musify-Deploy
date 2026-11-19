@@ -2,7 +2,7 @@
 # identity. Deploy consumes a published image; it does not build app source.
 # Apply after compose.yml and the chosen Development/Production overlay.
 services:
-  web-app:
+  musify-web-player:
     image: ${WEB_APP_IMAGE:-musify-web-app:local}
     environment:
       SESSION_SECRET: ${WEB_APP_SESSION_SECRET:?Set a dedicated WEB_APP_SESSION_SECRET for WebApp}

@@ -1,7 +1,8 @@
 name: musify-dev
 
 # Development overlay: publishes Musify's own ports to the host so the .NET
-# apps and WebApp can run from the IDE.
+# apps and WebApp can run from the IDE. Ports are bound to DEV_BIND_ADDRESS
+# (127.0.0.1 by default) so they are not reachable from the LAN.
 #
 #   docker compose -f compose.yml -f compose/overlays/development.yml up -d
 #   docker compose -f compose.yml -f compose/overlays/development.yml -f compose/overlays/local-build.yml --profile apps up -d --build
@@ -32,20 +33,20 @@ services:
   migrate:
     extra_hosts: *host-alias
 
-  api:
+  musify-api:
     ports:
-      - "5111:5111"
+      - "${DEV_BIND_ADDRESS:-127.0.0.1}:5111:5111"
     extra_hosts: *host-alias
 
   worker:
     extra_hosts: *host-alias
 
-  gateway:
+  musify-gateway:
     ports:
-      - "8081:8081"
+      - "${DEV_BIND_ADDRESS:-127.0.0.1}:8081:8081"
     extra_hosts: *host-alias
 
-  web-app:
+  musify-web-player:
     ports:
-      - "3000:3000"
+      - "${DEV_BIND_ADDRESS:-127.0.0.1}:3000:3000"
     extra_hosts: *host-alias

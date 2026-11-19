@@ -7,7 +7,7 @@ This stack builds the independent SvelteKit client from the sibling `WebApp` rep
 Start SharedServices first. Then run the commands from the Deploy repository root:
 
 ```powershell
-docker compose --env-file .env -f compose.yml -f compose/overlays/connected-development.yml -f compose/overlays/web-app.yml --profile apps up -d --build api worker gateway web-app development-edge
+docker compose --env-file .env -f compose.yml -f compose/overlays/connected-development.yml -f compose/overlays/web-app.yml --profile apps up -d --build musify-api worker musify-gateway musify-web-player musify-development-edge
 ```
 
 The explicit service list avoids the administrative `zitadel-init` job. Existing credentials and registrations are reused. Database migrations remain idempotent and keys are retained in the ignored `keys/` directory. The connected overlay uses the shared `infra-net` network and the project's actual RabbitMQ virtual host.
@@ -24,19 +24,21 @@ The explicit service list avoids the administrative `zitadel-init` job. Existing
 
 ## Remote access
 
-The `remote` profile runs a Cloudflare Quick Tunnel to `development-edge:8080`. The edge only routes the application, public OIDC/login endpoints, signed transfers under the Musify bucket, and ticket-protected audio. It rejects administrative identity routes, the identity console, unsigned storage requests and bucket listings. PostgreSQL, RabbitMQ, Jaeger, filer and raw backend routes are not public proxy destinations. Sensitive query strings are not written to access logs. The proxy accepts 64 KB upstream response headers and 64 KB individual request headers to support the encrypted session cookie chunks during the OIDC callback and subsequent authenticated requests. A default 4 KB upstream header buffer caused a real login callback to return 502; keep these limits when changing the proxy. Published Docker ports remain bound to loopback.
+> Security: a Quick Tunnel URL is public and unauthenticated; anyone who has it reaches the development stack. Share it only briefly, stop the `remote` profile when done, and prefer a named tunnel behind Cloudflare Access for anything longer. The sync script uses the instance-admin PAT on purpose (it changes the shared instance's issuer and Login V2 URLs); run it only against a development SharedServices.
+
+The `remote` profile runs a Cloudflare Quick Tunnel to `musify-development-edge:8080`. The edge only routes the application, public OIDC/login endpoints, signed transfers under the Musify bucket, and ticket-protected audio. It rejects administrative identity routes, the identity console, unsigned storage requests and bucket listings. PostgreSQL, RabbitMQ, Jaeger, filer and raw backend routes are not public proxy destinations. Sensitive query strings are not written to access logs. The proxy accepts 64 KB upstream response headers and 64 KB individual request headers to support the encrypted session cookie chunks during the OIDC callback and subsequent authenticated requests. A default 4 KB upstream header buffer caused a real login callback to return 502; keep these limits when changing the proxy. Published Docker ports remain bound to loopback.
 
 Remote mode registers the tunnel's public origin on the existing Musify Web OIDC application and configures Zitadel's issuer/login URLs to use that HTTPS origin. The client, API issuer metadata, S3 signing endpoint and stream origin use the same reachable origin. Existing local callbacks remain registered. The worker uses its private S3 endpoint for processing operations. Do not rewrite a signed storage path/Host.
 
 ```powershell
-docker compose --env-file .env -f compose.yml -f compose/overlays/connected-development.yml -f compose/overlays/web-app.yml --profile apps --profile remote up -d --no-deps development-tunnel
+docker compose --env-file .env -f compose.yml -f compose/overlays/connected-development.yml -f compose/overlays/web-app.yml --profile apps --profile remote up -d --no-deps musify-development-tunnel
 docker logs musify-development-tunnel
 ```
 
 Synchronize the running tunnel after startup or a hostname change. Pass the location of the existing shared SharedServices checkout:
 
 ```powershell
-.\Scripts\SyncRemoteDevelopment.ps1 -InfrastructurePath 'C:\path\to\SharedServices'
+.\scripts\sync-remote-development.ps1 -InfrastructurePath 'C:\path\to\SharedServices'
 ```
 
 The script reads the latest hostname from the running connector, updates only the existing Musify Web application's callbacks and the instance Login V2 URL, and applies `compose/overlays/remote-identity.yml` to the existing `infra-dev` project. Its database, master key, users, volumes and clients remain intact. Administrative requests use loopback and the existing PAT files without printing or copying them. Existing client IDs/secrets and session credentials remain unchanged. The script removes its previous ephemeral callback when the hostname rotates, preserves local callbacks, checks HTTPS discovery, rebuilds Musify's own services and reloads the proxy to refresh container addresses. Re-running it with the current hostname has been verified.

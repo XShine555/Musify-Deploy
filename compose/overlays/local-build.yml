@@ -7,7 +7,7 @@ services:
       context: ../BackEnd
       dockerfile: docker/Musify.Migrator.Dockerfile
 
-  api:
+  musify-api:
     build:
       context: ../BackEnd
       dockerfile: docker/Musify.Api.Dockerfile
@@ -17,12 +17,12 @@ services:
       context: ../BackEnd
       dockerfile: docker/Musify.Worker.Dockerfile
 
-  gateway:
+  musify-gateway:
     build:
       context: ../BackEnd
       dockerfile: docker/Musify.StreamingGateway.Dockerfile
 
-  web-app:
+  musify-web-player:
     build:
       context: ../WebApp
       dockerfile: Dockerfile

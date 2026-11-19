@@ -5,8 +5,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$composeRoot = Join-Path $projectRoot 'Compose'
-$overlayRoot = Join-Path $composeRoot 'Overlays'
+$composeRoot = Join-Path $projectRoot 'compose'
+$overlayRoot = Join-Path $composeRoot 'overlays'
 $infrastructureRoot = (Resolve-Path -LiteralPath $InfrastructurePath).Path
 $environmentPath = Join-Path $projectRoot '.env'
 $remoteStatePath = Join-Path $projectRoot '.env.remote-url'
@@ -140,7 +140,7 @@ Set-Content -LiteralPath $remoteStatePath -Value @("PUBLIC_REMOTE_URL=$publicOri
 
 Push-Location $projectRoot
 try {
-    Invoke-Docker -DockerArguments @('compose', '--project-name', 'infra-dev', '--env-file', (Join-Path $infrastructureRoot '.env'), '--env-file', $remoteStatePath, '-f', (Join-Path $infrastructureRoot 'compose.yml'), '-f', (Join-Path $infrastructureRoot 'compose.dev.yml'), '-f', (Join-Path $overlayRoot 'RemoteIdentity.yml'), 'up', '-d', '--no-deps', 'zitadel', 'zitadel-login')
+    Invoke-Docker -DockerArguments @('compose', '--project-name', 'infra-dev', '--env-file', (Join-Path $infrastructureRoot '.env'), '--env-file', $remoteStatePath, '-f', (Join-Path $infrastructureRoot 'compose.yml'), '-f', (Join-Path $infrastructureRoot 'compose.dev.yml'), '-f', (Join-Path $overlayRoot 'remote-identity.yml'), 'up', '-d', '--no-deps', 'zitadel', 'zitadel-login')
     Invoke-Docker -DockerArguments @('exec', 'musify-development-edge', 'nginx', '-s', 'reload')
 
     $discovery = Invoke-RestMethod -Uri "$publicOrigin/.well-known/openid-configuration" -TimeoutSec 20
@@ -148,7 +148,7 @@ try {
         throw 'Public discovery does not match the configured HTTPS issuer.'
     }
 
-    Invoke-Docker -DockerArguments @('compose', '--env-file', $environmentPath, '-f', (Join-Path $projectRoot 'compose.yml'), '-f', (Join-Path $overlayRoot 'ConnectedDevelopment.yml'), '-f', (Join-Path $overlayRoot 'WebApp.yml'), '--profile', 'apps', 'up', '-d', '--no-deps', '--build', 'api', 'worker', 'gateway', 'web-app')
+    Invoke-Docker -DockerArguments @('compose', '--env-file', $environmentPath, '-f', (Join-Path $projectRoot 'compose.yml'), '-f', (Join-Path $overlayRoot 'connected-development.yml'), '-f', (Join-Path $overlayRoot 'web-app.yml'), '--profile', 'apps', 'up', '-d', '--no-deps', '--build', 'musify-api', 'worker', 'musify-gateway', 'musify-web-player')
     Invoke-Docker -DockerArguments @('exec', 'musify-development-edge', 'nginx', '-s', 'reload')
 } finally {
     Pop-Location

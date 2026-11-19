@@ -2,7 +2,7 @@ services:
   zitadel-init:
     volumes:
       - ./.env.wsl:/workspace/.env
-  api:
+  musify-api:
     build:
       context: ../BackEnd
       dockerfile: ../Deploy/docker/connected-development/Api.ConnectedDevelopment.Dockerfile
