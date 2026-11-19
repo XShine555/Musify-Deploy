@@ -1,70 +1,60 @@
-# Deploy repository rules
+# Deploy
 
-These rules apply to the independent Deploy repository, Musify's deployment. This file is the canonical deployment policy for Deploy and for the Backend and WebApp services. Backend and WebApp agents must follow it whenever their work affects runtime configuration, container images, or deployment contracts.
+Musify's deployment. This file is the deployment policy for Deploy, Backend, and WebApp. Backend and WebApp agents follow it when their work affects runtime configuration, images, or deployment contracts.
 
-## Ownership and boundaries
+## Scope
 
-- Own Musify's Compose files, environment templates, deployment workflows, bootstrap jobs, release selection, and deployment documentation.
-- Run only Musify's own containers: the one-shot init jobs (`wait-for-postgres`, `seaweedfs-init`, `keys-init`, `migrate`, `zitadel-init`) and the applications (`api`, `worker`, `gateway`, `web-app`). The applications sit behind the `apps` profile.
-- Treat SharedServices as the parent and a prerequisite. It owns PostgreSQL, Zitadel, SeaweedFS, RabbitMQ, Jaeger, the shared Docker network `infra-net`, and the public edge. Never add a copy of one of them here. Musify's public routing is the site file `Edge/Sites/Musify.conf` in SharedServices, and its credentials on the shared services come from the `MUSIFY_*` settings there.
-- Consume published images from Backend and WebApp. The normal development and production Compose files must not build from their source trees or require sibling checkouts. Keep any source-build override clearly named (`Compose/Overlays/LocalBuild.yml`) and limited to local development or the temporary migration window.
-- Make infrastructure changes only when they relate to the requested work.
+- Owns: Musify's Compose files, env templates, bootstrap jobs, release selection, and deployment docs.
+- Runs only Musify's containers:
+  - One-shot init jobs: `wait-for-postgres`, `seaweedfs-init`, `keys-init`, `migrate`, `zitadel-init`.
+  - Applications: `api`, `worker`, `gateway`, `web-app`, behind the `apps` profile.
+- SharedServices is the parent and a prerequisite. It owns PostgreSQL, Zitadel, SeaweedFS, RabbitMQ, Jaeger, the network `infra-net`, and the public edge. Never copy one of them here.
+- Musify's public routing is `Edge/Sites/Musify.conf` in SharedServices. Its credentials on shared services come from the `MUSIFY_*` settings there.
+- Use published Backend and WebApp images. Normal Compose files never build from source or need sibling checkouts. A source-build override is clearly named (`Compose/Overlays/LocalBuild.yml`) and only for local development or the migration window.
+- Change infrastructure only when the requested work needs it.
 
 ## General rules
 
-- Write all technical text in English: docs, comments, scripts, logs, commit messages. Use `-`, never the em dash.
-- Never commit secrets, keys, tokens, or real connection strings. Use placeholders in `*.example` files. Never log credentials.
+- Write all technical text in English. Use `-`, never the em dash.
+- Never commit secrets, keys, tokens, or real connection strings.
 - Comment only a decision, constraint, or workaround that the file cannot show.
-- Folder and file names are PascalCase with a lowercase extension: `Compose/Overlays/Production.yml`, `Edge/Sites/Musify.conf`, `Scripts/Verify.sh`. No hyphens, underscores, or spaces; a dot separates parts. A numeric prefix is allowed where order matters (`00-Common.conf`). Names a tool requires stay as they are: `README.md`, `AGENTS.md`, `compose.yml`, `Dockerfile`, `.env*`, leading-dot names. Rename with `git mv`; on Windows a case-only rename takes two steps.
+- Folder and file names are PascalCase with a lowercase extension (`Compose/Overlays/Production.yml`, `Scripts/Verify.sh`). No hyphens, underscores, or spaces. Names a tool requires stay as they are (`README.md`, `AGENTS.md`, `compose.yml`, `Dockerfile`, `.env*`, leading-dot names).
 - Shell scripts are small and POSIX-compatible, start with `set -eu`, and never report success after a failed step.
-- Line endings are LF everywhere (`.gitattributes`, `.editorconfig`).
+- Line endings are LF.
 
 ## Infrastructure rules
 
-For repositories that define containers: a shared-services repository (the parent, with the base services) and project deployments (children that use them). Facts of one project (service lists, ports, domains) go in that repository's own `AGENTS.md`, not here. Examples use Docker Compose; the same ideas apply to other orchestrators.
-
 ### Parent and children
 
-- The parent owns every base service: edge (reverse proxy, TLS), identity, object storage, database server, message broker, tracing. It has no business logic.
+- SharedServices is the parent. It owns every base service: edge (reverse proxy, TLS), identity, object storage, database, message broker, tracing. No business logic.
 - A project never runs its own copy of a base service. It joins the shared external network and runs only its own apps and init jobs. A new base service goes in the parent.
-- A project creates its own resources on the shared services (database and role, identity apps, bucket, broker vhost) with idempotent init jobs, safe on every `up` and after a volume reset. It never uses an admin account and never touches another project's resources.
-- The parent does not know its consumers, except the edge: one site file per project (`Edge/Sites/MyApp.conf`).
-- Dependencies go one way: project to parent. A project never depends on another project. A dependency across Compose projects is documented and checked by a wait or init job, not by `depends_on`.
-- A service that one project needs stays in that project and is documented as not shared.
-- Both READMEs have a table of what is shared and what is per project.
+- A project creates its own resources on the shared services (database and role, identity apps, bucket, broker vhost) with idempotent init jobs, safe on every `up` and after a volume reset. It never uses an admin account or touches another project's resources.
+- The parent does not know its consumers, except the edge: one site file per project (`Edge/Sites/<Project>.conf`).
+- Dependencies go one way: project to parent. Projects never depend on each other. A dependency across Compose projects is documented and checked by a wait or init job, not by `depends_on`.
+- A service only one project needs stays in that project.
 
-### Compose files and environments
+### Compose
 
 - One Compose file per concern, one overlay per environment, joined with `-f`:
-
-  ```text
-  compose.yml                       base, production shape
-  Compose/Overlays/Development.yml  ports, hostnames, dev services
-  Compose/Overlays/Production.yml
-  ```
-
-  ```powershell
-  docker compose -f compose.yml -f Compose/Overlays/Development.yml up -d
-  ```
-
-- The base file has no published ports, domains, environment values, or dev tools. Overlays add only the difference.
-- Two documented modes, Development and Production, one command each. Prefer profiles and overlays to wrapper scripts. Split commands only for bootstrap order, security, or an external prerequisite, and say why.
+  - `compose.yml`: base, production shape. No published ports, domains, or dev tools.
+  - `Compose/Overlays/<Environment>.yml`: only the difference (ports, hostnames, dev services, source builds).
+- Two modes, Development and Production, one documented command each: `docker compose -f compose.yml -f Compose/Overlays/Development.yml up -d`. Prefer profiles and overlays to wrapper scripts. Split commands only for bootstrap order, security, or an external prerequisite, and say why.
 - Development: few setup steps, data kept across restarts, safe local defaults. Production: no dev tools, source mounts, or debug settings.
-- Set `name:` on every Compose project, so it does not depend on the folder name.
-- A source-build override is a separate overlay for local development. Normal files use published images.
+- Set `name:` on every Compose project.
+- A source-build override is its own overlay, for local development only. Normal files use published images.
 
-### Images and versions
+### Images
 
-- Pin every image: `postgres:17-alpine`, not `postgres` or `latest`. Use digests for releases. Services that belong together use the same version, changed in the same commit.
-- Use trusted official images. Update them on purpose. Do not install extra packages at run time.
-- Reproducible builds: no absolute paths or machine-specific assumptions. Use `.dockerignore`, copy only what the image needs, and prefer multi-stage builds.
+- Pin every image: `postgres:17-alpine`, never `latest`. Use digests for releases. Services that belong together use the same version, changed in the same commit.
+- Use trusted official images. Update them on purpose. Install no extra packages at run time.
+- Reproducible builds: no absolute paths or machine-specific assumptions. Use `.dockerignore`, copy only what the image needs, prefer multi-stage builds.
 
-### Networking and ports
+### Network and ports
 
-- Containers talk through DNS names, never fixed IPs. All projects share one DNS namespace, so cross-project calls use the unique `container_name`, not a generic name like `api`.
-- Name containers `<owner>-<service>` (`infra-postgres`, `edge-nginx`, `myapp-api`) and name networks explicitly. The parent creates the shared network. Projects declare it `external: true`.
-- Publish a host port only when needed. In development bind to loopback (`127.0.0.1`, via a variable such as `DEV_BIND_ADDRESS`). Production publishes only the edge ports 80 and 443.
-- Do not expose databases, brokers, internal APIs, or admin tools. Use HTTPS at public boundaries. Do not turn off auth or TLS to simplify a deploy.
+- Containers talk by DNS name, never by IP. All projects share one DNS namespace, so cross-project calls use the unique `container_name`, not a generic name like `api`.
+- Name containers `<owner>-<service>` (`infra-postgres`, `edge-nginx`, `musify-api`) and name networks. The parent creates the shared network; projects declare it `external: true`.
+- Publish a host port only when needed. In development bind to loopback (`127.0.0.1`, via `DEV_BIND_ADDRESS`). Production publishes only the edge ports 80 and 443.
+- Never expose databases, brokers, internal APIs, or admin tools. Use HTTPS at public boundaries. Never turn off auth or TLS to simplify a deploy.
 
 ### Configuration and secrets
 
@@ -73,65 +63,60 @@ For repositories that define containers: a shared-services repository (the paren
 - Each consumer gets its own credentials on a shared service, limited to its own resources. Admin credentials stay with the owner.
 - No duplicate or unused variables. Keep external contracts (network, container, host names) until their owners agree to change them.
 
-### Data and volumes
+### Data
 
-- Data that must survive recreation lives in named volumes. Mark temporary data. Keep Development and Production data apart.
+- Data that must survive recreation lives in named volumes. Keep Development and Production data apart.
 - Never remove volumes in a normal update, restart, or shutdown. Never run destructive data operations automatically. Document backup, restore, and what wiping each volume does.
-- Run-time state (certificates, issued tokens, keys) is not versioned. Document where it lives.
+- Run-time state (certificates, tokens, keys) is not versioned. Document where it lives.
 
-### Init jobs
+### Init jobs and operations
 
-- One responsibility per job: wait for a service, create a bucket, register an app, run migrations, generate keys.
-- Idempotent. Exit non-zero with a clear message on failure. Order them with `depends_on: condition: service_completed_successfully` inside one Compose file.
-- Scripts are small, POSIX-compatible, and start with `set -eu`. Never report success after a failed step.
-
-### Health and operations
-
+- One responsibility per init job (wait for a service, create a bucket, register an app, migrate, generate keys). Idempotent. Exit non-zero with a clear message on failure. Order with `depends_on: condition: service_completed_successfully` inside one Compose file.
 - Every long-running service has a health check. Dependents wait for `service_healthy` (inside one Compose file).
 - Log with rotation: `json-file`, `max-size`, `max-file`. Production avoids sensitive or excessive detail.
-- Restart policy: `unless-stopped` for services, `"no"` for one-shot jobs. Handle shutdown signals, run as non-root when the image allows, and give volumes and networks least privilege. Do not rely on manual edits in a running container.
+- Restart policy: `unless-stopped` for services, `"no"` for one-shot jobs. Handle shutdown signals, run as non-root when the image allows, use least privilege. Do not rely on manual edits in a running container.
 - Prefer mature, simple tools. Add a service or custom automation only for a real need.
 
-### Documentation and verification
+### Documentation and checks
 
-- The README matches the real setup: prerequisites, setup, start, stop, reset, logs, ports, persistent data, recovery.
-- Before finishing, run `docker compose ... config -q` for each affected environment and check image references, variables, ports, volumes, and dependencies.
-- Do not say a deploy works without checking images, init jobs, health, and routing. Say which checks you could not run.
+- Keep the README aligned with the real setup: prerequisites, setup, start, stop, reset, logs, ports, persistent data, recovery, and what is shared versus per project.
+- Before finishing, run `docker compose ... config -q` for each affected environment.
+- Never say a deploy works without checking images, init jobs, health, and routing. Say which checks you could not run.
 
-## Musify deployment rules
+## Musify deployment
 
-### Environments
+Environments:
 
-- Development: `compose.yml` plus `Compose/Overlays/Development.yml` (publishes Musify's ports to the host). Production: `compose.yml` plus `Compose/Overlays/Production.yml` (joins `infra-net`) with `--env-file .env.prod`. Other overlays (`ConnectedDevelopment`, `LocalBuild`, `RemoteIdentity`, `WebApp`, `Wsl2`) are opt-in and documented in the README.
-- A plain `up` starts only the one-shot init jobs, which is the usual development setup with the applications running from the IDE. Starting the applications in Docker is a second command with `--profile apps`, because Compose interpolates `${AUTH_CLIENT_ID}` when a command starts, and `zitadel-init` writes the client ids into the env file. Keep that split and explain it wherever the commands are documented.
-- Musify's own containers and volumes are the only things this repository starts, stops, or wipes. Resetting Zitadel or SeaweedFS is done from SharedServices.
+- Development: `compose.yml` + `Compose/Overlays/Development.yml` (publishes Musify's ports).
+- Production: `compose.yml` + `Compose/Overlays/Production.yml` (joins `infra-net`), with `--env-file .env.prod`.
+- Opt-in overlays, documented in the README: `ConnectedDevelopment`, `LocalBuild`, `RemoteIdentity`, `WebApp`, `Wsl2`.
+- A plain `up` starts only the init jobs (the usual dev setup, with the apps running from the IDE). Starting the apps in Docker is a second command with `--profile apps`: Compose interpolates `${AUTH_CLIENT_ID}` when a command starts, and `zitadel-init` writes the client ids into the env file. Keep this split and explain it wherever commands are documented.
+- This repo only starts, stops, or wipes Musify's own containers and volumes. Reset Zitadel or SeaweedFS from SharedServices.
 
-### Deployment order
+Deployment order:
 
 1. Confirm SharedServices and `infra-net` are ready.
-2. Run Musify's init jobs for the stream-ticket keys, storage bucket, and OIDC configuration.
-3. Apply the selected Backend migrator image and stop if it fails.
-4. Start Backend API, worker, and streaming gateway.
+2. Run the init jobs (stream-ticket keys, storage bucket, OIDC config).
+3. Apply the selected Backend migrator image. Stop if it fails.
+4. Start the API, worker, and streaming gateway.
 5. Start WebApp after the API and OIDC settings are ready.
 
-Keep application releases independently selectable with immutable image tags or digests. Record the chosen versions in the deployment environment or release configuration.
+Releases and secrets:
 
-### Configuration and secrets
+- Releases are selected independently with immutable image tags or digests. Record the chosen versions in the deployment environment or release config.
+- Never commit `.env`, production values, PATs, private keys, or session secrets. WebApp's session secret is separate from Backend credentials and is rotated through the deployment process.
+- Do not depend on where another repo is cloned. Use explicit mounts or secret inputs for external files (such as the path to SharedServices' Zitadel PAT folder).
+- Keep the shared edge's container name and network contract until it is migrated together with SharedServices.
 
-- Never commit `.env`, production values, PATs, private keys, or session secrets. Keep WebApp's session secret separate from Backend credentials and rotate it through the deployment process.
-- Avoid paths that depend on where another repository happens to be cloned. Use explicit mounts or secret inputs for external files, such as the path to SharedServices' Zitadel PAT folder.
-- Preserve the shared edge's container name and network contract until its configuration is migrated in coordination with SharedServices.
+## Verification
 
-## Verification and delivery
-
-- Run `bash Scripts/Verify.sh` before finishing a change.
-- The script runs `docker compose config -q` for the development (`.env.example` with `Compose/Overlays/Development.yml`) and production (`.env.prod.example` with `Compose/Overlays/Production.yml`) models with the `apps` profile. Without Docker locally the Compose steps are skipped with a message; this is a syntax and interpolation check, not a deployment check.
-- Update the deployment README when image names, ports, environment variables, init job behavior, health checks, or rollout order change.
-- Do not claim a deployment succeeded until the selected images, init jobs, migrations, service health, and public routing have been checked.
+- Run `bash Scripts/Verify.sh` before finishing. It runs `docker compose config -q` for development (`.env.example` + `Compose/Overlays/Development.yml`) and production (`.env.prod.example` + `Compose/Overlays/Production.yml`) with the `apps` profile. Without Docker the steps are skipped with a message. This checks syntax and interpolation, not a deployment.
+- Update the README when image names, ports, env variables, init job behavior, health checks, or rollout order change.
+- Never say a deployment succeeded until the images, init jobs, migrations, health, and public routing are checked.
 
 ## Version control
 
-- Do not add an AI `Co-Authored-By` trailer, or any other AI attribution line, to commit messages or pull request descriptions. Commits carry only the human author.
-- Write commit messages in English. Make one logical change per commit.
-- Do not bypass hooks or verification (for example `--no-verify`).
-- Change only files that belong to the task. Leave unrelated modified files untouched and unstaged.
+- No AI `Co-Authored-By` trailer or other AI attribution in commits or pull requests.
+- Commit messages in English, one logical change per commit.
+- Never bypass hooks or verification (`--no-verify`).
+- Touch only files that belong to the task. Leave unrelated modified files unstaged.
