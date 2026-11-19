@@ -18,7 +18,7 @@ Musify's deployment. This file is the deployment policy for Deploy, Backend, and
 - Write all technical text in English. Use `-`, never the em dash.
 - Never commit secrets, keys, tokens, or real connection strings.
 - Comment only a decision, constraint, or workaround that the file cannot show.
-- Folder and file names follow the standard conventions: lowercase `kebab-case` for folders and files (`compose/overlays/production.yml`, `scripts/sync-remote-development.ps1`), with no spaces. Names a tool requires keep their form (`README.md`, `AGENTS.md`, `compose.yml`, `Dockerfile` and `*.Dockerfile`, `.env*`, leading-dot names).
+- Folder and file names follow the standard conventions: lowercase `kebab-case` for folders and files, with no spaces. Names a tool requires keep their form (`README.md`, `AGENTS.md`, `compose.yml`, `Dockerfile` and `*.Dockerfile`, `.env*`, leading-dot names).
 - Shell scripts are small and POSIX-compatible, start with `set -eu`, and never report success after a failed step.
 - Line endings are LF.
 
@@ -38,21 +38,21 @@ Musify's deployment. This file is the deployment policy for Deploy, Backend, and
 - One Compose file per concern, one overlay per environment, joined with `-f`:
   - `compose.yml`: base, production shape. No published ports, domains, or dev tools.
   - `compose/overlays/<environment>.yml`: only the difference (ports, hostnames, dev services, source builds).
-- Two modes, Development and Production, one documented command each: `docker compose -f compose.yml -f compose/overlays/development.yml up -d`. Prefer profiles and overlays to wrapper scripts. Split commands only for bootstrap order, security, or an external prerequisite, and say why.
+- Two modes, Development and Production, one documented command each. Prefer profiles and overlays to wrapper scripts. Split commands only for bootstrap order, security, or an external prerequisite, and say why.
 - Development: few setup steps, data kept across restarts, safe local defaults. Production: no dev tools, source mounts, or debug settings.
 - Set `name:` on every Compose project.
 - A source-build override is its own overlay, for local development only. Normal files use published images.
 
 ### Images
 
-- Pin every image: `postgres:17-alpine`, never `latest`. Use digests for releases. Services that belong together use the same version, changed in the same commit.
+- Pin every image to a version, never `latest`. Use digests for releases. Services that belong together use the same version, changed in the same commit.
 - Use trusted official images. Update them on purpose. Install no extra packages at run time.
 - Reproducible builds: no absolute paths or machine-specific assumptions. Use `.dockerignore`, copy only what the image needs, prefer multi-stage builds.
 
 ### Network and ports
 
-- Containers talk by DNS name, never by IP. All projects share one DNS namespace, so cross-project calls use the unique `container_name`, not a generic name like `api`.
-- Name containers `<owner>-<service>` (`infra-postgres`, `edge-nginx`, `musify-api`) and name networks. The parent creates the shared network; projects declare it `external: true`.
+- Containers talk by DNS name, never by IP. All projects share one DNS namespace, so cross-project calls use the unique `container_name`, not a generic service name.
+- Name containers `<owner>-<service>` and name networks. The parent creates the shared network; projects declare it `external: true`.
 - Publish a host port only when needed. In development bind to loopback (`127.0.0.1`, via `DEV_BIND_ADDRESS`). Production publishes only the edge ports 80 and 443.
 - Never expose databases, brokers, internal APIs, or admin tools. Use HTTPS at public boundaries. Never turn off auth or TLS to simplify a deploy.
 
@@ -98,7 +98,7 @@ Environments:
 
 - Development: `compose.yml` + `compose/overlays/development.yml` (publishes Musify's ports).
 - Production: `compose.yml` + `compose/overlays/production.yml` (joins `infra-net`), with `--env-file .env.prod`.
-- Opt-in overlays, documented in the README: `ConnectedDevelopment`, `LocalBuild`, `RemoteIdentity`, `WebApp`, `Wsl2`.
+- Opt-in overlays, documented in the README: `connected-development`, `local-build`, `remote-identity`, `web-app`, `wsl2`.
 - A plain `up` starts only the init jobs (the usual dev setup, with the apps running from the IDE). Starting the apps in Docker is a second command with `--profile apps`: Compose interpolates `${AUTH_CLIENT_ID}` when a command starts, and `zitadel-init` writes the client ids into the env file. Keep this split and explain it wherever commands are documented.
 - This repo only starts, stops, or wipes Musify's own containers and volumes. Reset Zitadel or SeaweedFS from VPS Services.
 
