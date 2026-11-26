@@ -2,7 +2,7 @@
 # Keep NuGet auditing enabled; report NU1902/NU1903 without blocking this build.
 # Other warnings retain the backend's TreatWarningsAsErrors setting.
 # Build context: Backend/ (docker compose -f compose.yml --profile apps build)
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 
 # Restore: copy central config + csproj files first to cache the layer.
@@ -16,7 +16,7 @@ RUN dotnet restore Hosts/Musify.Api/Api.csproj -p:WarningsNotAsErrors=NU1902%3BN
 COPY . .
 RUN dotnet publish Hosts/Musify.Api/Api.csproj -c Release -o /app --no-restore -p:WarningsNotAsErrors=NU1902%3BNU1903
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS runtime
 WORKDIR /app
 COPY --from=build /app ./
 ENV ASPNETCORE_URLS=http://+:5111

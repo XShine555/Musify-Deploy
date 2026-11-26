@@ -2,7 +2,7 @@
 # Keep NuGet auditing enabled; report NU1902/NU1903 without blocking this build.
 # Other warnings retain the backend's TreatWarningsAsErrors setting.
 # Build context: Backend repository root
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 
 COPY Directory.Build.props Directory.Packages.props nuget.config ./
@@ -15,7 +15,7 @@ RUN dotnet restore Hosts/Musify.Worker/Worker.csproj -p:WarningsNotAsErrors=NU19
 COPY . .
 RUN dotnet publish Hosts/Musify.Worker/Worker.csproj -c Release -o /app --no-restore -p:WarningsNotAsErrors=NU1902%3BNU1903
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS runtime
 WORKDIR /app
 # ffmpeg: the Worker transcodes uploaded audio to .m4a.
 RUN apt-get update \
