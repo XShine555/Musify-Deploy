@@ -10,7 +10,7 @@ The applications (`musify-api`, `worker`, `musify-gateway`, `musify-web-player`)
 | `keys-init` | Generates the RS256 stream-ticket key pair in `./keys` if it is missing. |
 | `migrate` | Applies the EF Core migrations from the Backend migrator image. |
 | `seaweedfs-init` | Creates Musify's bucket with Musify's own S3 identity. |
-| `zitadel-init` | Registers Musify's OIDC apps in its Zitadel project (or reuses them) with Musify's project-scoped PAT, then writes `AUTH_CLIENT_ID`, `AUTH_AUDIENCE`, `WEB_CLIENT_ID`, `WEB_CLIENT_SECRET` and `NATIVE_CLIENT_ID` into the env file. |
+| `zitadel-init` | Turns on "Assert Roles on Authentication" for the Musify project, creates its `administrator` role, and turns on role assertion in the tokens of every app. Registers Musify's OIDC apps in its Zitadel project (or reuses them) with Musify's project-scoped PAT, then writes `AUTH_CLIENT_ID`, `AUTH_AUDIENCE`, `WEB_CLIENT_ID`, `WEB_CLIENT_SECRET` and `NATIVE_CLIENT_ID` into the env file. |
 
 - All jobs are idempotent: rerunning reuses what exists by name, and `migrate` is a no-op once the schema is current.
 - `api` and `worker` wait for `migrate`; `api` and `gateway` wait for `keys-init`.

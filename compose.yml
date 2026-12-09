@@ -213,7 +213,52 @@ services:
         [ -n "$$PROJECT_ID" ] || { echo "Zitadel project $$PROJECT_NAME not found. Run VPS Services' provision first." >&2; exit 1; }
         echo "  found (id $$PROJECT_ID)"
 
+        # "Assert Roles on Authentication": without it tokens carry no
+        # urn:zitadel:iam:org:project:roles claim and nobody is an administrator.
+        echo "==> project role assertion"
+        PROJECT=$$(api_call GET "/projects/$$PROJECT_ID" | jq '.project')
+        if [ "$$(echo "$$PROJECT" | jq '.projectRoleAssertion == true')" = true ]; then
+          echo "  already on"
+        else
+          api_call PUT "/projects/$$PROJECT_ID" "$$(echo "$$PROJECT" | jq '{
+            name,
+            projectRoleAssertion: true,
+            projectRoleCheck: (.projectRoleCheck // false),
+            hasProjectCheck: (.hasProjectCheck // false),
+            privateLabelingSetting: (.privateLabelingSetting // "PRIVATE_LABELING_SETTING_UNSPECIFIED")
+          }')" >/dev/null
+          echo "  turned on"
+        fi
+
+        # Roles the Backend checks. A user without a role is a listener.
+        echo "==> project roles"
+        ensure_role() {
+          FOUND=$$(api_call POST "/projects/$$PROJECT_ID/roles/_search" "$$(jq -n --arg k "$$1" '{queries: [{keyQuery: {key: $$k, method: "TEXT_QUERY_METHOD_EQUALS"}}]}')" | jq -r --arg k "$$1" '.result // [] | map(select(.key==$$k)) | length')
+          if [ "$$FOUND" -gt 0 ]; then
+            echo "  $$1 exists"
+          else
+            api_call POST "/projects/$$PROJECT_ID/roles" "$$(jq -n --arg k "$$1" --arg d "$$2" '{roleKey: $$k, displayName: $$d}')" >/dev/null
+            echo "  $$1 created"
+          fi
+        }
+        ensure_role administrator Administrator
+
         find_app() { api_call POST "/projects/$$PROJECT_ID/apps/_search" "$$(name_query "$$1")" | jq -r --arg n "$$1" '.result // [] | map(select(.name==$$n)) | first | .id // empty'; }
+
+        # Apps registered before role assertion was set keep it off: turn it on
+        # in place, sending back the app's own config so nothing else changes.
+        ensure_role_assertion() {
+          CFG=$$(api_call GET "/projects/$$PROJECT_ID/apps/$$1" | jq '.app.oidcConfig')
+          if [ "$$(echo "$$CFG" | jq '.accessTokenRoleAssertion == true and .idTokenRoleAssertion == true')" = true ]; then
+            return 0
+          fi
+          api_call PUT "/projects/$$PROJECT_ID/apps/$$1/oidc_config" "$$(echo "$$CFG" | jq '{
+            redirectUris, responseTypes, grantTypes, appType, authMethodType,
+            postLogoutRedirectUris, devMode, accessTokenType, idTokenUserinfoAssertion,
+            clockSkew, additionalOrigins, skipNativeAppSuccessPage, backChannelLogoutUri, loginVersion
+          } | with_entries(select(.value != null)) + {accessTokenRoleAssertion: true, idTokenRoleAssertion: true}')" >/dev/null
+          echo "  role assertion turned on"
+        }
 
         echo "==> API app"
         API_APP_NAME="Musify API (Scalar)"
@@ -221,6 +266,7 @@ services:
         if [ -n "$$API_APP_ID" ]; then
           API_CLIENT_ID=$$(api_call GET "/projects/$$PROJECT_ID/apps/$$API_APP_ID" | jq -r '.app.oidcConfig.clientId')
           echo "  reused (clientId $$API_CLIENT_ID)"
+          ensure_role_assertion "$$API_APP_ID"
         else
           API_CLIENT_ID=$$(api_call POST "/projects/$$PROJECT_ID/apps/oidc" "$$(jq -n --arg name "$$API_APP_NAME" --arg api "$$PUBLIC_API_URL" '{
             name: $$name,
@@ -252,6 +298,7 @@ services:
           else
             echo "  reused (clientId $$WEB_CLIENT_ID)"
           fi
+          ensure_role_assertion "$$WEB_APP_ID"
         else
           CREATED=$$(api_call POST "/projects/$$PROJECT_ID/apps/oidc" "$$(jq -n --arg name "$$WEB_APP_NAME" --arg web "$$PUBLIC_WEB_URL" '{
             name: $$name,
@@ -279,6 +326,7 @@ services:
         if [ -n "$$NATIVE_APP_ID" ]; then
           NATIVE_CLIENT_ID=$$(api_call GET "/projects/$$PROJECT_ID/apps/$$NATIVE_APP_ID" | jq -r '.app.oidcConfig.clientId')
           echo "  reused (clientId $$NATIVE_CLIENT_ID)"
+          ensure_role_assertion "$$NATIVE_APP_ID"
         else
           NATIVE_CLIENT_ID=$$(api_call POST "/projects/$$PROJECT_ID/apps/oidc" "$$(jq -n '{
             name: "Musify Native",
