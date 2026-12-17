@@ -1,8 +1,8 @@
 # Musify: base stack, shared by development and production.
 #
 # Postgres, Zitadel, SeaweedFS, RabbitMQ and Jaeger are NOT part of this
-# file. They're shared infrastructure that lives in ../../vps-services
-# and must already be running (see vps-services/README.md). This file only
+# file. They're shared infrastructure that lives in the VPS Services repository
+# and must already be running (see its README). This file only
 # has what's specific to Musify: its own database, its own OIDC apps and
 # storage bucket (created against the shared instances below), and its own
 # apps.
@@ -58,7 +58,7 @@ services:
   # Waits for VPS Services' Postgres to accept connections before `migrate`
   # runs. This replaces a `depends_on: postgres: condition: service_healthy`:
   # that only works within the same compose file, and Postgres now lives in a
-  # separate one (../../vps-services).
+  # separate one (VPS Services).
   wait-for-postgres:
     image: postgres:17.11-alpine
     container_name: musify-wait-for-postgres

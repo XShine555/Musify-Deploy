@@ -4,10 +4,10 @@ Builds the WebApp from the sibling `WebApp` checkout and reuses Musify's existin
 
 ## Start
 
-Start VPS Services first, then from this repository:
+`.\musify.cmd up` runs this flow (see [quick-start.md](quick-start.md)). To run it by hand, start VPS Services first, then from this repository:
 
 ```powershell
-docker compose --env-file .env -f compose.yml -f compose/overlays/connected-development.yml -f compose/overlays/web-app.yml --profile apps up -d --build musify-api worker musify-gateway musify-web-player musify-development-edge
+docker compose --env-file .env -f compose.yml -f compose/overlays/local-build.yml -f compose/overlays/connected-development.yml -f compose/overlays/web-app.yml --profile apps up -d --build musify-api worker musify-gateway musify-web-player musify-development-edge
 ```
 
 Naming the services skips `zitadel-init`. Migrations are idempotent and keys are kept in `keys/`. The overlay joins `infra-net` and uses the project's real RabbitMQ vhost.
@@ -26,7 +26,7 @@ Naming the services skips `zitadel-init`. Migrations are idempotent and keys are
 
 ## Remote access
 
-> A Quick Tunnel URL is public and unauthenticated: anyone with it reaches the development stack. Share it briefly, stop the `remote` profile when done, and use a named tunnel behind Cloudflare Access for anything longer. The sync script uses the instance-admin PAT on purpose, because it changes the shared instance's issuer and Login V2 URLs: run it only against a development VPS Services.
+> A Quick Tunnel URL is public and unauthenticated: anyone with it reaches the development stack. Share it briefly, stop the `remote` profile when done, and use a named tunnel behind Cloudflare Access for anything longer. `scripts/tunnel.ps1` uses the instance-admin PAT on purpose, because it changes the shared instance's issuer and Login V2 URLs: run it only against a development VPS Services.
 
 The `remote` profile runs a Cloudflare Quick Tunnel to `musify-development-edge:8080`.
 
@@ -36,16 +36,18 @@ The `remote` profile runs a Cloudflare Quick Tunnel to `musify-development-edge:
 - Remote mode registers the tunnel origin on the existing Web OIDC application and sets Zitadel's issuer and login URLs to that HTTPS origin, so the client, API metadata, S3 signing and stream origin all use it. The worker keeps using the private S3 endpoint.
 
 ```powershell
-docker compose --env-file .env -f compose.yml -f compose/overlays/connected-development.yml -f compose/overlays/web-app.yml --profile apps --profile remote up -d --no-deps musify-development-tunnel
-docker logs musify-development-tunnel
-.\scripts\sync-remote-development.ps1 -InfrastructurePath 'C:\path\to\VPS Services'
-docker stop musify-development-tunnel
+.\musify.cmd up tunnel    # starts the tunnel, then runs scripts\tunnel.ps1 -Action Sync
+.\musify.cmd down         # removes the tunnel and runs scripts\tunnel.ps1 -Action Restore
 ```
 
-- Quick Tunnel hostnames are random and change when the connector restarts, so run the sync script after every rotation and before sharing the link. A stable branded hostname needs a named tunnel with a Cloudflare account and a domain you control.
-- The script reads the hostname from the running connector, updates only the Musify Web application's callbacks (removing its previous ephemeral one and keeping local callbacks) and the Login V2 URL, applies `compose/overlays/remote-identity.yml` to the existing `infra-dev` project, checks HTTPS discovery, rebuilds Musify's services and reloads the proxy. Existing databases, master key, users, volumes and clients stay intact, and PAT files are never printed or copied.
+- Quick Tunnel hostnames are random and change when the connector restarts, so run `up tunnel` again after every rotation and before sharing the link. A stable branded hostname needs a named tunnel with a Cloudflare account and a domain you control.
+- `Sync` reads the hostname from the running connector, updates only the Musify Web application's callbacks (removing its previous ephemeral one and keeping local callbacks) and the Login V2 URL, applies `compose/overlays/remote-identity.yml` to the existing `infra-dev` project, checks HTTPS discovery, rebuilds Musify's services with HTTPS public URLs (written to the generated `.env.stack`) and reloads the proxy. `Restore` removes the tunnel callbacks and puts the identity provider's own Login V2 URL back. Existing databases, master key, users, volumes and clients stay intact, and PAT files are never printed or copied.
 - The issuer change affects every project sharing the development identity provider: their issuer configuration must be synchronized before those clients are used.
 - The generated URL is runtime state in the ignored `.env.remote-url`.
+
+## Local network
+
+`.\musify.cmd up lan` layers `compose/overlays/lan.yml` and `scripts/lan-forward.mjs`; see [quick-start.md](quick-start.md).
 
 ## Known issues
 

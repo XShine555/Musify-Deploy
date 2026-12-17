@@ -10,14 +10,20 @@ running first.
 
 ## Quick start
 
-```sh
-cp .env.example .env
-docker compose -f compose.yml -f compose/overlays/development.yml up -d
+On Windows, with Docker available as `docker` (see
+[docs/quick-start.md](docs/quick-start.md) for the WSL shim):
+
+```powershell
+Copy-Item .env.example .env
+.\musify.cmd up           # this computer only
+.\musify.cmd up lan       # the local network, for example Native on a phone
+.\musify.cmd up tunnel    # a Cloudflare Quick Tunnel
+.\musify.cmd down
 ```
 
-This runs the bootstrap jobs only; start the applications as a second command
-(why is explained in [docs/bootstrap-jobs.md](docs/bootstrap-jobs.md)).
-Production uses `--env-file .env.prod` and `compose/overlays/production.yml`,
+The scripts start VPS Services if needed and run the plain `docker compose`
+commands described in [docs/development.md](docs/development.md). Production
+uses `--env-file .env.prod` and `compose/overlays/production.yml`,
 see [docs/production.md](docs/production.md).
 
 ## What is in this repository
@@ -28,13 +34,15 @@ see [docs/production.md](docs/production.md).
 | `compose/overlays/` | One overlay per environment (development, production) and opt-in variants. |
 | `config/edge/` | The development edge and Musify's vhost for the VPS Services edge. |
 | `config/vps-services/` | Musify's registration file for VPS Services. |
-| `docker/`, `scripts/` | Development-only images and bounded automation. |
+| `musify.cmd`, `scripts/` | The one-command start scripts (local, LAN, tunnel) and the Docker-in-WSL shim installer. |
+| `docker/` | Development-only images. |
 | `.env.example`, `.env.prod.example` | Templates for the git-ignored `.env` and `.env.prod`. |
 
 ## Documentation
 
 | Topic | File |
 |---|---|
+| One-command start: local, LAN, tunnel | [docs/quick-start.md](docs/quick-start.md) |
 | Bootstrap jobs and the `apps` profile | [docs/bootstrap-jobs.md](docs/bootstrap-jobs.md) |
 | Development: commands, ports, resetting | [docs/development.md](docs/development.md) |
 | Production: order, edge, releases | [docs/production.md](docs/production.md) |

@@ -39,6 +39,7 @@ Musify's deployment. This file is the deployment policy for Deploy, Backend, and
   - `compose.yml`: base, production shape. No published ports, domains, or dev tools.
   - `compose/overlays/<environment>.yml`: only the difference (ports, hostnames, dev services, source builds).
 - Two modes, Development and Production, one documented command each. Prefer profiles and overlays to wrapper scripts. Split commands only for bootstrap order, security, or an external prerequisite, and say why.
+- `musify.cmd` and `scripts/*.ps1` are the one-command Windows entry points (local, LAN, tunnel). They only assemble the documented Compose commands and the identity changes of remote mode; they hold no configuration of their own, keep PowerShell 5.1 compatible and print no secrets.
 - Development: few setup steps, data kept across restarts, safe local defaults. Production: no dev tools, source mounts, or debug settings.
 - Set `name:` on every Compose project.
 - A source-build override is its own overlay, for local development only. Normal files use published images.
@@ -98,7 +99,7 @@ Environments:
 
 - Development: `compose.yml` + `compose/overlays/development.yml` (publishes Musify's ports).
 - Production: `compose.yml` + `compose/overlays/production.yml` (joins `infra-net`), with `--env-file .env.prod`.
-- Opt-in overlays, documented in the README: `connected-development`, `local-build`, `remote-identity`, `web-app`, `wsl2`.
+- Opt-in overlays, documented in the README: `connected-development`, `local-build`, `lan`, `remote-identity`, `web-app`, `wsl2`.
 - A plain `up` starts only the init jobs (the usual dev setup, with the apps running from the IDE). Starting the apps in Docker is a second command with `--profile apps`: Compose interpolates `${AUTH_CLIENT_ID}` when a command starts, and `zitadel-init` writes the client ids into the env file. Keep this split and explain it wherever commands are documented.
 - This repo only starts, stops, or wipes Musify's own containers and volumes. Reset Zitadel or SeaweedFS from VPS Services.
 

@@ -1,5 +1,7 @@
 # Development
 
+The scripts in [quick-start.md](quick-start.md) run the connected-development flow below with one command. This page describes the plain Compose commands.
+
 Start VPS Services first (see its README). Then, from this repository:
 
 ```sh
@@ -26,11 +28,15 @@ From the IDE, `Musify.Api` reads `Authentication:*` from user-secrets and the We
 | Musify.StreamingGateway | `8081` (`/health`, `/media/...`) |
 | WebApp | `5174` (`npm run dev`) or `3000` (container) |
 
-Ports are bound to `DEV_BIND_ADDRESS` (`127.0.0.1` by default). The shared services' ports come from VPS Services. Requirements: .NET 10 SDK, Node 22, Docker; ffmpeg only if the Worker runs outside Docker.
+Ports are bound to `DEV_BIND_ADDRESS` (`127.0.0.1` by default). The shared services' ports come from VPS Services. Requirements: .NET 11 SDK, Node 22, Docker; ffmpeg only if the Worker runs outside Docker.
 
 ## Why `host.docker.internal`
 
 `PUBLIC_AUTH_URL` and `S3_PUBLIC_URL` use `host.docker.internal`, which resolves to the same address from the browser, from apps on the host and from the containers. That keeps the OIDC issuer and the presigned S3 URLs valid however the apps run.
+
+## Docker in WSL
+
+With Docker Engine inside a WSL distribution, containers reach the host's published ports through `host.docker.internal` on the bridge address (`172.17.0.1`), so VPS Services needs its `compose.wsl.yml` overlay next to `compose.dev.yml`; the scripts add it automatically. The Windows hosts file must map `host.docker.internal` to `127.0.0.1` for the browser.
 
 ## Resetting
 

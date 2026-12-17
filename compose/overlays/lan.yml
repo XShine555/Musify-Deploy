@@ -1,0 +1,9 @@
+# Reaching the stack from another device on the local network (for example Native on a phone).
+# scripts/musify.ps1 sets LAN_HOST_IP (this computer's address) in .env.stack and starts scripts/lan-forward.mjs.
+# The stream URL names that address because the phone cannot reach 127.0.0.1 on the PC, and the API also
+# accepts tokens that Zitadel issues for the same address.
+services:
+  musify-api:
+    environment:
+      StreamGateway__PublicBaseUrl: http://${LAN_HOST_IP:?Set LAN_HOST_IP}:8081
+      Authentication__AdditionalIssuerAddresses__0: http://${LAN_HOST_IP:?Set LAN_HOST_IP}:8080

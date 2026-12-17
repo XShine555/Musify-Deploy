@@ -30,3 +30,5 @@
 *.so binary
 *.dylib binary
 *.nupkg binary
+
+*.cmd text eol=crlf
