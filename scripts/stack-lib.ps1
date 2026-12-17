@@ -10,9 +10,17 @@ $script:StackServices = @('musify-api', 'worker', 'musify-gateway', 'musify-web-
 function Invoke-Docker {
     param([string[]]$DockerArguments)
 
-    & docker @DockerArguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "docker $($DockerArguments -join ' ') failed with exit code $LASTEXITCODE."
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & docker @DockerArguments 2>&1 | ForEach-Object { "$_" } | Write-Host
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousPreference
+    }
+
+    if ($exitCode -ne 0) {
+        throw "docker $($DockerArguments -join ' ') failed with exit code $exitCode."
     }
 }
 

@@ -147,7 +147,7 @@ function Update-WebApplicationOrigins {
 
 function Get-TunnelOrigin {
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
-        $logs = (& docker logs $script:TunnelContainer 2>&1 | Out-String)
+        $logs = (cmd.exe /c "docker logs $($script:TunnelContainer) 2>&1" | Out-String)
         $matched = [regex]::Matches($logs, 'https://[a-z0-9-]+\.trycloudflare\.com')
         if ($matched.Count -gt 0) {
             return $matched[$matched.Count - 1].Value
@@ -190,8 +190,21 @@ function Invoke-Sync {
     Invoke-Docker -DockerArguments ($identity + @('up', '-d', '--no-deps', 'zitadel', 'zitadel-login'))
     Invoke-Docker -DockerArguments @('exec', 'musify-development-edge', 'nginx', '-s', 'reload')
 
-    $discovery = Invoke-RestMethod -Uri "$publicOrigin/.well-known/openid-configuration" -TimeoutSec 30
-    if ($discovery.issuer -ne $publicOrigin) {
+    $discovery = $null
+    for ($attempt = 0; $attempt -lt 6 -and !$discovery; $attempt++) {
+        try {
+            $discovery = Invoke-RestMethod -Uri "$publicOrigin/.well-known/openid-configuration" -TimeoutSec 15
+        } catch {
+            Start-Sleep -Seconds 5
+        }
+    }
+
+    if (!$discovery) {
+        Write-Warning 'The tunnel name does not resolve from this computer yet; checking through the local edge instead.'
+        $discovery = Invoke-RestMethod -Uri 'http://127.0.0.1:8088/.well-known/openid-configuration' -TimeoutSec 30 -Headers @{ Host = $publicHost; 'X-Forwarded-Proto' = 'https' }
+    }
+
+    if (!$discovery -or $discovery.issuer -ne $publicOrigin) {
         throw 'Public discovery does not match the tunnel address.'
     }
 
@@ -203,7 +216,7 @@ function Invoke-Sync {
 
 function Invoke-Restore {
     $previousOrigin = (Read-EnvironmentFile -Path $remoteStatePath)['PUBLIC_REMOTE_URL']
-    & docker rm -f $script:TunnelContainer *> $null
+    $null = cmd.exe /c "docker rm -f $($script:TunnelContainer) >nul 2>nul"
 
     if ($previousOrigin) {
         $infra = Resolve-InfraDirectory
