@@ -157,6 +157,22 @@ function Resolve-InfraDirectory {
         $relative = $settings['INFRA_DIR']
     }
 
+    if ($relative -match '^([A-Za-z]):[\\/](.*)$') {
+        $drive = $matches[1].ToLowerInvariant()
+        $rest = $matches[2].Replace('\', '/').TrimEnd('/')
+        if (!(Test-Path -LiteralPath $relative)) {
+            throw "INFRA_DIR '$relative' does not exist. Set INFRA_DIR in Deploy\.env to the VPS Services checkout."
+        }
+
+        # The docker.cmd shim runs inside WSL, which sees Windows drives under /mnt.
+        $dockerPath = "${drive}:/$rest"
+        if ((Get-Command docker).Source -like '*.cmd') {
+            $dockerPath = "/mnt/$drive/$rest"
+        }
+
+        return @{ Relative = $dockerPath; Absolute = (Resolve-Path -LiteralPath $relative).Path }
+    }
+
     $absolute = Join-Path $script:DeployRoot $relative
     if (!(Test-Path -LiteralPath $absolute)) {
         throw "INFRA_DIR '$relative' does not exist. Set INFRA_DIR in Deploy\.env to the VPS Services checkout, relative to Deploy."
