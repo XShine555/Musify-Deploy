@@ -72,22 +72,32 @@ function Write-Addresses {
     Write-Output '  Identity console        http://host.docker.internal:8080/ui/console'
 }
 
+# Takes back what a mode changed outside Musify's own containers.
+function Undo-Mode {
+    param([string]$Mode)
+
+    Stop-LanForwarder
+    if ($Mode -eq 'tunnel') {
+        & (Join-Path $PSScriptRoot 'tunnel.ps1') -Action Restore
+    }
+
+    if ($Mode -eq 'lan') {
+        & (Join-Path $PSScriptRoot 'tunnel.ps1') -Action UntrustAddress -Address (Get-StackSettings)['LAN_HOST_IP']
+    }
+}
+
 function Invoke-Up {
     $mode = if ($Target) { $Target } else { 'local' }
     if ($mode -notin @('local', 'lan', 'tunnel')) {
         throw "Unknown mode '$mode'. Use local, lan or tunnel."
     }
 
+    if ($mode -ne 'local') {
+        Assert-NoTemplateSecrets
+    }
+
     Confirm-Docker
-    $previous = Get-StackMode
-    if ($previous -eq 'tunnel') {
-        & (Join-Path $PSScriptRoot 'tunnel.ps1') -Action Restore
-    }
-
-    if ($previous -eq 'lan' -or $mode -eq 'lan') {
-        Stop-LanForwarder
-    }
-
+    Undo-Mode -Mode (Get-StackMode)
     Start-Infra
 
     $values = @{}
@@ -97,10 +107,14 @@ function Invoke-Up {
         }
 
         $values['LAN_HOST_IP'] = $LanAddress
+    }
+
+    # Written before anything changes, so `down` knows what to undo if this run stops halfway.
+    Set-StackFile -Mode $mode -Values $values
+    if ($mode -eq 'lan') {
         & (Join-Path $PSScriptRoot 'tunnel.ps1') -Action TrustAddress -Address $LanAddress
     }
 
-    Set-StackFile -Mode $mode -Values $values
     $compose = Get-StackComposeArguments -Mode $mode
     $build = @()
     if (!$NoBuild) {
@@ -110,11 +124,15 @@ function Invoke-Up {
     $initial = Get-StackSettings
     if (!$initial['WEB_CLIENT_ID'] -or !$initial['AUTH_CLIENT_ID']) {
         Write-Output 'First run: creating keys, database schema, bucket and identity applications'
-        $bootstrap = Get-StackComposeArguments -Mode $mode
-        Invoke-Docker -DockerArguments ($bootstrap + @('up', '--build', '--exit-code-from', 'zitadel-init', 'zitadel-init'))
-        $compose = Get-StackComposeArguments -Mode $mode
+        $infra = Resolve-InfraDirectory
+        $values['ZITADEL_ADMIN_PAT_DIR'] = "$($infra.Relative)/zitadel/.output"
+        Set-StackFile -Mode $mode -Values $values
+        Invoke-Docker -DockerArguments ($compose + @('up', '--build', '--abort-on-container-failure', 'keys-init', 'migrate', 'seaweedfs-init'))
+        # Last and alone: the client ids it writes are what tells the next run that all of this is done.
+        Invoke-Docker -DockerArguments ($compose + @('up', '--exit-code-from', 'zitadel-init', 'zitadel-init'))
     }
 
+    Remove-RenamedWorker
     Write-Output "Starting Musify ($mode)"
     Invoke-Docker -DockerArguments ($compose + @('up', '-d') + $build + $script:StackServices)
 
@@ -123,8 +141,6 @@ function Invoke-Up {
     }
 
     if ($mode -eq 'tunnel') {
-        $tunnelCompose = Get-StackComposeArguments -Mode $mode -WithTunnel
-        Invoke-Docker -DockerArguments ($tunnelCompose + @('up', '-d', '--no-deps', $script:TunnelContainer))
         & (Join-Path $PSScriptRoot 'tunnel.ps1') -Action Sync
     }
 
@@ -142,13 +158,20 @@ function Invoke-Up {
 function Invoke-Down {
     Confirm-Docker
     $mode = Get-StackMode
-    if ($mode -eq 'tunnel') {
-        & (Join-Path $PSScriptRoot 'tunnel.ps1') -Action Restore
+    $undoError = $null
+    try {
+        Undo-Mode -Mode $mode
+    } catch {
+        $undoError = $_.Exception.Message
     }
 
-    Stop-LanForwarder
     $compose = Get-StackComposeArguments -Mode $mode -WithTunnel
     Invoke-Docker -DockerArguments ($compose + @('down', '--remove-orphans'))
+    if ($undoError) {
+        # .env.stack stays: it is what makes the next `down` try again. The infrastructure stays up for it.
+        throw "Musify is stopped, but the $mode mode is not fully undone: $undoError Run ``musify down`` again."
+    }
+
     Remove-StackFile
     if ($Infra) {
         Stop-Infra

@@ -17,5 +17,7 @@ networks:
 services:
   # zitadel-init (compose.yml) edits whichever env file is mounted here.
   zitadel-init:
+    environment:
+      ZITADEL_API_URL: http://infra-zitadel:8080
     volumes:
       - ./.env.prod:/workspace/.env

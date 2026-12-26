@@ -5,7 +5,7 @@ $script:EnvironmentFile = '.env'
 $script:StackFile = '.env.stack'
 $script:ForwarderPidFile = Join-Path $script:DeployRoot '.lan-forward.pid'
 $script:TunnelContainer = 'musify-development-tunnel'
-$script:StackServices = @('musify-api', 'worker', 'musify-gateway', 'musify-web-player', 'musify-development-edge')
+$script:StackServices = @('musify-api', 'musify-worker', 'musify-gateway', 'musify-web-player', 'musify-development-edge')
 
 function Invoke-Docker {
     param([string[]]$DockerArguments)
@@ -63,6 +63,11 @@ function Confirm-Docker {
     throw 'The Docker engine did not answer. Start Docker (or the WSL distribution that runs it) and retry.'
 }
 
+# The docker.cmd shim forwards to Docker Engine inside WSL; Docker Desktop installs an .exe.
+function Test-DockerInWsl {
+    return (Get-Command docker).Source -like '*.cmd'
+}
+
 function Read-EnvironmentFile {
     param([string]$Path)
 
@@ -73,7 +78,8 @@ function Read-EnvironmentFile {
 
     foreach ($line in Get-Content -LiteralPath $Path) {
         if ($line -match '^([A-Za-z0-9_]+)=(.*)$') {
-            $values[$matches[1]] = $matches[2].TrimEnd("`r")
+            # Quotes around a value are not part of it, as in Compose.
+            $values[$matches[1]] = $matches[2].Trim() -replace '^(["''])(.*)\1$', '$2'
         }
     }
 
@@ -131,9 +137,12 @@ function Get-StackComposeArguments {
     $files = @(
         'compose.yml',
         'compose/overlays/local-build.yml',
-        'compose/overlays/connected-development.yml',
-        'compose/overlays/web-app.yml'
+        'compose/overlays/connected-development.yml'
     )
+    if (Test-DockerInWsl) {
+        $files += 'compose/overlays/wsl.yml'
+    }
+
     if ($Mode -eq 'lan') {
         $files += 'compose/overlays/lan.yml'
     }
@@ -148,6 +157,14 @@ function Get-StackComposeArguments {
     }
 
     return $arguments
+}
+
+# The service was called `worker`. Compose does not free the container name on its own when a service is renamed.
+function Remove-RenamedWorker {
+    $old = @(& docker ps --all --quiet --filter 'name=^musify-worker$' --filter 'label=com.docker.compose.service=worker')
+    if ($old) {
+        Invoke-Docker -DockerArguments (@('rm', '-f') + $old)
+    }
 }
 
 function Resolve-InfraDirectory {
@@ -166,7 +183,7 @@ function Resolve-InfraDirectory {
 
         # The docker.cmd shim runs inside WSL, which sees Windows drives under /mnt.
         $dockerPath = "${drive}:/$rest"
-        if ((Get-Command docker).Source -like '*.cmd') {
+        if (Test-DockerInWsl) {
             $dockerPath = "/mnt/$drive/$rest"
         }
 
@@ -175,7 +192,7 @@ function Resolve-InfraDirectory {
 
     $absolute = Join-Path $script:DeployRoot $relative
     if (!(Test-Path -LiteralPath $absolute)) {
-        throw "INFRA_DIR '$relative' does not exist. Set INFRA_DIR in Deploy\.env to the VPS Services checkout, relative to Deploy."
+        throw "INFRA_DIR '$relative' does not exist. Set INFRA_DIR in Deploy\.env to the VPS Services checkout: an absolute Windows path, or one relative to Deploy."
     }
 
     return @{ Relative = $relative.TrimEnd('/'); Absolute = (Resolve-Path -LiteralPath $absolute).Path }
@@ -184,16 +201,19 @@ function Resolve-InfraDirectory {
 function Get-InfraComposeFiles {
     param([hashtable]$Infra)
 
-    if (Test-Path -LiteralPath (Join-Path $Infra.Absolute 'compose.dev.yml')) {
-        $files = @('compose.yml', 'compose.dev.yml')
-        if (Test-Path -LiteralPath (Join-Path $Infra.Absolute 'compose.wsl.yml')) {
-            $files += 'compose.wsl.yml'
-        }
-
-        return $files
+    $development = 'compose.dev.yml'
+    $wsl = 'compose.wsl.yml'
+    if (!(Test-Path -LiteralPath (Join-Path $Infra.Absolute $development))) {
+        $development = 'Compose/Overlays/Development.yml'
+        $wsl = 'Compose/Overlays/Wsl.yml'
     }
 
-    return @('compose.yml', 'Compose/Overlays/Development.yml', 'Compose/Overlays/Wsl.yml')
+    $files = @('compose.yml', $development)
+    if (Test-DockerInWsl) {
+        $files += $wsl
+    }
+
+    return $files
 }
 
 function Get-InfraComposeArguments {
@@ -243,9 +263,47 @@ function Stop-Infra {
     Invoke-Docker -DockerArguments ((Get-InfraComposeArguments -Infra $infra) + @('down'))
 }
 
+# The secrets that open something the lan and tunnel modes expose: the identity login, the signed storage
+# requests and the web session. Database and broker ports stay on this computer in every mode.
+function Assert-NoTemplateSecrets {
+    $infra = Resolve-InfraDirectory
+    $found = @()
+    foreach ($check in @(
+            @{ Directory = $script:DeployRoot; Names = @('S3_SECRET_KEY', 'WEB_APP_SESSION_SECRET') },
+            @{ Directory = $infra.Absolute; Names = @('S3_SECRET_KEY', 'ZITADEL_ADMIN_PASSWORD') }
+        )) {
+        $path = Join-Path $check.Directory '.env'
+        $templatePath = "$path.example"
+        if (!(Test-Path -LiteralPath $templatePath)) {
+            throw "$templatePath is missing, so the secrets in $path cannot be compared with the template."
+        }
+
+        $current = Read-EnvironmentFile -Path $path
+        $template = Read-EnvironmentFile -Path $templatePath
+        foreach ($name in $check.Names) {
+            $value = $current[$name]
+            if (!$value -or $value -like '*CHANGE_ME*' -or $value -ceq $template[$name]) {
+                $found += "  $name in $path"
+            }
+        }
+    }
+
+    if ($found) {
+        throw (@(
+                'The lan and tunnel modes let other devices in, and these secrets are empty or still have the public value of the template:'
+                $found
+                'Change them first: see "Secrets before lan or tunnel" in docs/quick-start.md. `musify up` (this computer only) works as it is.'
+            ) -join "`n")
+    }
+}
+
 function Get-LanAddress {
+    # A VPN is often the preferred route, so real network cards go first.
     $route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
-        Sort-Object RouteMetric |
+        Sort-Object @(
+            { !(Get-NetAdapter -InterfaceIndex $_.InterfaceIndex -ErrorAction SilentlyContinue).HardwareInterface },
+            { $_.RouteMetric + $_.InterfaceMetric }
+        ) |
         Select-Object -First 1
     if (!$route) {
         throw 'No default network route was found. Pass -LanAddress with this computer''s address on the local network.'
@@ -295,8 +353,9 @@ function Stop-LanForwarder {
     }
 
     $forwarderId = [int](Get-Content -LiteralPath $script:ForwarderPidFile -TotalCount 1)
-    $process = Get-Process -Id $forwarderId -ErrorAction SilentlyContinue
-    if ($process -and $process.ProcessName -eq 'node') {
+    # After a restart of Windows the id may belong to another process.
+    $process = Get-CimInstance Win32_Process -Filter "ProcessId = $forwarderId"
+    if ($process -and $process.CommandLine -like '*lan-forward.mjs*') {
         Stop-Process -Id $forwarderId -Force
     }
 

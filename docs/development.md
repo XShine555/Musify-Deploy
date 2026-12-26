@@ -28,7 +28,7 @@ From the IDE, `Musify.Api` reads `Authentication:*` from user-secrets and the We
 | Musify.StreamingGateway | `8081` (`/health`, `/media/...`) |
 | WebApp | `5174` (`npm run dev`) or `3000` (container) |
 
-Ports are bound to `DEV_BIND_ADDRESS` (`127.0.0.1` by default). The shared services' ports come from VPS Services. Requirements: .NET 11 SDK, Node 22, Docker; ffmpeg only if the Worker runs outside Docker.
+Ports are bound to `DEV_BIND_ADDRESS` (`127.0.0.1` by default). The shared services' ports come from VPS Services. Requirements: .NET 11 SDK, Node 24, Docker; ffmpeg only if the Worker runs outside Docker.
 
 ## Why `host.docker.internal`
 
@@ -41,8 +41,7 @@ With Docker Engine inside a WSL distribution, containers reach the host's publis
 ## Resetting
 
 ```sh
-docker compose -f compose.yml -f compose/overlays/development.yml down       # keep data
-docker compose -f compose.yml -f compose/overlays/development.yml down -v    # wipe Musify's own volumes
+docker compose -f compose.yml -f compose/overlays/development.yml --profile apps down
 ```
 
-This only touches Musify's containers and volumes. Reset Zitadel or SeaweedFS from VPS Services.
+This removes Musify's containers and no data: Musify has no volumes of its own. Its data is in the shared services (database, bucket, identity project), so reset it from VPS Services. Deleting `keys/` makes `keys-init` generate a new pair; restart the API and the gateway afterwards.

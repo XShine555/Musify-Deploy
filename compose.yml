@@ -26,6 +26,33 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "3"
 
+x-job: &job
+  logging: *default-logging
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+  restart: "no"
+
+# An app that takes too much memory is restarted, and one that wants too much
+# CPU waits, before it starves the database and the identity provider on the
+# same host (they keep the default CPU weight, 1024).
+x-app: &app
+  profiles: [apps]
+  logging: *default-logging
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+  pids_limit: 512
+  cpu_shares: 512
+  restart: unless-stopped
+
+x-health-timing: &health-timing
+  interval: 30s
+  timeout: 5s
+  retries: 3
+  start_period: 60s
+  start_interval: 2s
+
 # Backend settings that are identical for the API and the Worker. ASP.NET Core
 # maps `__` to `:`, so these override the matching appsettings.json sections.
 # POSTGRES_HOST / RABBITMQ_HOST / JAEGER_HOST differ between environments
@@ -38,15 +65,15 @@ x-backend-env: &backend-env
   # POSTGRES_*, RABBITMQ_* and S3_* hold Musify's own credentials (the
   # <PROJECT>_* values VPS Services' `provision` creates), never the admin
   # accounts of the shared stack.
-  Database__ConnectionString: "Host=${POSTGRES_HOST};Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+  Database__ConnectionString: "Host=${POSTGRES_HOST};Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"
   MassTransit__Address: "rabbitmq://${RABBITMQ_HOST}:5672/${RABBITMQ_VHOST:-musify}"
   MassTransit__Username: ${RABBITMQ_DEFAULT_USER}
-  MassTransit__Password: ${RABBITMQ_DEFAULT_PASS}
+  MassTransit__Password: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS}
   # The public S3 URL, not the internal one: the same address is used to sign
   # the presigned upload/download URLs the browser has to be able to reach.
   InfrastructureStorage__Address: ${S3_PUBLIC_URL}
-  InfrastructureStorage__AccessKey: ${S3_ACCESS_KEY}
-  InfrastructureStorage__SecretAccessKey: ${S3_SECRET_KEY}
+  InfrastructureStorage__AccessKey: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY}
+  InfrastructureStorage__SecretAccessKey: ${S3_SECRET_KEY:?Set S3_SECRET_KEY}
   InfrastructureStorage__ForcePathStyle: "true"
   InfrastructureStorage__UseHttp: ${S3_USE_HTTP}
   ApplicationStorage__Bucket: ${S3_BUCKET}
@@ -60,29 +87,30 @@ services:
   # that only works within the same compose file, and Postgres now lives in a
   # separate one (VPS Services).
   wait-for-postgres:
+    <<: *job
     image: postgres:17.11-alpine
     container_name: musify-wait-for-postgres
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        set -e
+        set -eu
         deadline=$$(( $$(date +%s) + 60 ))
         until pg_isready -h ${POSTGRES_HOST} -p 5432 -U ${POSTGRES_USER} >/dev/null 2>&1; do
           [ "$$(date +%s)" -lt "$$deadline" ] || { echo "postgres did not respond at ${POSTGRES_HOST}:5432. Is VPS Services running?" >&2; exit 1; }
           sleep 2
         done
-    restart: "no"
 
   # One-shot: SeaweedFS does not auto-create buckets. Runs with Musify's own
   # S3 identity, which may only create and use its own bucket (it cannot list
   # buckets, so readiness is probed with the bucket itself). It talks to the
   # internal endpoint, not back out through the public edge.
   seaweedfs-init:
+    <<: *job
     image: amazon/aws-cli:2.38.0
     container_name: musify-seaweedfs-init
     environment:
-      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
-      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?Set S3_SECRET_KEY}
       AWS_DEFAULT_REGION: us-east-1
     entrypoint: ["/bin/sh", "-c"]
     command:
@@ -96,263 +124,73 @@ services:
         done
         s3 s3api head-bucket --bucket ${S3_BUCKET}
         echo "bucket ${S3_BUCKET} ready"
-    restart: "no"
 
   # One-shot: generates the RS256 key pair used to sign (API) and verify
-  # (Gateway) stream tickets, if it is not already in ./keys. No host tools
-  # required, since openssl runs inside the container.
+  # (Gateway) stream tickets, if it is not already in ./keys.
   keys-init:
-    image: alpine:3.20
+    <<: *job
+    image: node:24.24.0-alpine3.25
     container_name: musify-keys-init
-    entrypoint: ["/bin/sh", "-c"]
+    # ./keys and its files may belong to the deploy user instead of root.
+    cap_add: [DAC_OVERRIDE]
+    entrypoint: [node, -e]
     command:
       - |
-        set -e
-        if [ -f /keys/stream-private.pem ] && [ -f /keys/stream-public.pem ]; then
-          echo "stream-ticket keys already present"
-        else
-          apk add --no-cache openssl >/dev/null
-          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out /keys/stream-private.pem
-          openssl rsa -in /keys/stream-private.pem -pubout -out /keys/stream-public.pem
-          chmod 644 /keys/stream-public.pem
-          chmod 600 /keys/stream-private.pem
-          echo "generated stream-ticket keys"
-        fi
+        const { existsSync, writeFileSync } = require('node:fs');
+        const [privateKey, publicKey] = ['/keys/stream-private.pem', '/keys/stream-public.pem'];
+        if (existsSync(privateKey) && existsSync(publicKey)) {
+          console.log('stream-ticket keys already present');
+        } else {
+          const pair = require('node:crypto').generateKeyPairSync('rsa', {
+            modulusLength: 2048,
+            privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+            publicKeyEncoding: { type: 'spki', format: 'pem' },
+          });
+          writeFileSync(privateKey, pair.privateKey, { mode: 0o600 });
+          writeFileSync(publicKey, pair.publicKey, { mode: 0o644 });
+          console.log('generated stream-ticket keys');
+        }
     volumes:
       - ./keys:/keys
-    restart: "no"
 
   # One-shot: applies the EF Core migrations, then exits. See
   # docker/Musify.Migrator.Dockerfile in the Backend repository.
   migrate:
+    <<: *job
     image: ${BACKEND_MIGRATOR_IMAGE:-musify-backend-migrator:local}
     container_name: musify-migrate
     depends_on:
       wait-for-postgres:
         condition: service_completed_successfully
     environment:
-      Database__ConnectionString: "Host=${POSTGRES_HOST};Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
-    restart: "no"
+      Database__ConnectionString: "Host=${POSTGRES_HOST};Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"
 
-  # One-shot: creates Musify's OIDC apps in the shared Zitadel (or reuses
-  # them if they already exist), then writes
-  # AUTH_CLIENT_ID, WEB_CLIENT_ID and WEB_CLIENT_SECRET back into the env file
-  # mounted at /workspace/.env (see the Development/Production overlays), so a
-  # later `--profile apps up` picks up real values instead of empty ones.
+  # One-shot: creates or completes Musify's OIDC apps in the shared Zitadel,
+  # then writes their ids and the WebApp's secret to the env file that each
+  # overlay mounts at /workspace/.env, so a later `--profile apps up` picks up
+  # real values instead of empty ones. It shares the image of seaweedfs-init,
+  # which already has the curl and jq the script needs.
   zitadel-init:
-    image: alpine:3.20
+    <<: *job
+    image: amazon/aws-cli:2.38.0
     container_name: musify-zitadel-init
+    # The env file and the PAT may belong to the deploy user instead of root.
+    cap_add: [DAC_OVERRIDE]
     environment:
+      # Where the job calls Zitadel. The overlays that join infra-net set its
+      # internal address: the public edge only lets administrators in.
+      ZITADEL_API_URL: ${PUBLIC_AUTH_URL}
       PUBLIC_AUTH_URL: ${PUBLIC_AUTH_URL}
       PUBLIC_API_URL: ${PUBLIC_API_URL}
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL}
       ZITADEL_DEV_MODE: ${ZITADEL_DEV_MODE:-false}
     volumes:
+      - ./scripts/zitadel-init.sh:/zitadel-init.sh:ro
       # Only Musify's own folder of the shared output: its project-scoped PAT
       # (PROJECT_OWNER of the Musify project, written by VPS Services'
       # `provision`). Never the instance-admin PAT nor other projects' PATs.
       - ${ZITADEL_ADMIN_PAT_DIR}/musify:/output:ro
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        set -e
-        apk add --no-cache curl jq >/dev/null
-
-        ENV_FILE=/workspace/.env
-        if [ ! -f "$$ENV_FILE" ]; then
-          echo "no env file mounted at $$ENV_FILE, skipping"
-          exit 0
-        fi
-
-        # ENVIRON, not `awk -v`: -v would interpret backslash escapes in a secret.
-        # The env file may have CRLF line endings (edited on Windows), so
-        # strip \r on read and drop it on write, otherwise a "blank" value
-        # is actually a lone \r, and `[ -z ... ]` lies.
-        env_get() { grep -E "^$$2=" "$$1" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '\r'; }
-        env_set() {
-          # $$1 is a bind-mounted file: rewrite its content in place rather
-          # than renaming a temp file over it (rename onto a bind-mounted
-          # inode fails with "Resource busy").
-          if grep -qE "^$$2=" "$$1"; then
-            K="$$2" V="$$3" awk '{ sub(/\r$$/, "") } index($$0,ENVIRON["K"] "=")==1{print ENVIRON["K"] "=" ENVIRON["V"]; next} {print}' "$$1" >"$$1.tmp" && cat "$$1.tmp" >"$$1" && rm -f "$$1.tmp"
-          else
-            printf '%s=%s\n' "$$2" "$$3" >>"$$1"
-          fi
-        }
-
-        echo "==> waiting for Musify's Zitadel PAT"
-        deadline=$$(( $$(date +%s) + 180 ))
-        while [ ! -s /output/zitadel.pat ]; do
-          [ "$$(date +%s)" -lt "$$deadline" ] || { echo "no zitadel.pat under ZITADEL_ADMIN_PAT_DIR/musify. VPS Services' provision creates it: check 'docker logs infra-provision'." >&2; exit 1; }
-          sleep 3
-        done
-        PAT=$$(tr -d '\r\n' </output/zitadel.pat)
-        MGMT="$$PUBLIC_AUTH_URL/management/v1"
-
-        echo "==> waiting for Zitadel to answer at $$PUBLIC_AUTH_URL"
-        deadline=$$(( $$(date +%s) + 120 ))
-        until curl -fsS "$$PUBLIC_AUTH_URL/.well-known/openid-configuration" >/dev/null 2>&1; do
-          [ "$$(date +%s)" -lt "$$deadline" ] || { echo "Zitadel did not respond at $$PUBLIC_AUTH_URL" >&2; exit 1; }
-          sleep 3
-        done
-
-        api_call() {
-          if [ $$# -ge 3 ]; then
-            curl -fsS -X "$$1" "$$MGMT$$2" -H "Authorization: Bearer $$PAT" -H "Content-Type: application/json" -d "$$3"
-          else
-            curl -fsS -X "$$1" "$$MGMT$$2" -H "Authorization: Bearer $$PAT"
-          fi
-        }
-        name_query() { printf '{"queries":[{"nameQuery":{"name":"%s","method":"TEXT_QUERY_METHOD_EQUALS"}}]}' "$$1"; }
-
-        echo "==> project"
-        PROJECT_NAME=Musify
-        PROJECT_ID=$$(api_call POST /projects/_search "$$(name_query "$$PROJECT_NAME")" | jq -r --arg n "$$PROJECT_NAME" '.result // [] | map(select(.name==$$n)) | first | .id // empty')
-        # VPS Services' `provision` creates the project; this account only
-        # owns that one project, so it cannot create another.
-        [ -n "$$PROJECT_ID" ] || { echo "Zitadel project $$PROJECT_NAME not found. Run VPS Services' provision first." >&2; exit 1; }
-        echo "  found (id $$PROJECT_ID)"
-
-        # "Assert Roles on Authentication": without it tokens carry no
-        # urn:zitadel:iam:org:project:roles claim and nobody is an administrator.
-        echo "==> project role assertion"
-        PROJECT=$$(api_call GET "/projects/$$PROJECT_ID" | jq '.project')
-        if [ "$$(echo "$$PROJECT" | jq '.projectRoleAssertion == true')" = true ]; then
-          echo "  already on"
-        else
-          api_call PUT "/projects/$$PROJECT_ID" "$$(echo "$$PROJECT" | jq '{
-            name,
-            projectRoleAssertion: true,
-            projectRoleCheck: (.projectRoleCheck // false),
-            hasProjectCheck: (.hasProjectCheck // false),
-            privateLabelingSetting: (.privateLabelingSetting // "PRIVATE_LABELING_SETTING_UNSPECIFIED")
-          }')" >/dev/null
-          echo "  turned on"
-        fi
-
-        # Roles the Backend checks. A user without a role is a listener.
-        echo "==> project roles"
-        ensure_role() {
-          FOUND=$$(api_call POST "/projects/$$PROJECT_ID/roles/_search" "$$(jq -n --arg k "$$1" '{queries: [{keyQuery: {key: $$k, method: "TEXT_QUERY_METHOD_EQUALS"}}]}')" | jq -r --arg k "$$1" '.result // [] | map(select(.key==$$k)) | length')
-          if [ "$$FOUND" -gt 0 ]; then
-            echo "  $$1 exists"
-          else
-            api_call POST "/projects/$$PROJECT_ID/roles" "$$(jq -n --arg k "$$1" --arg d "$$2" '{roleKey: $$k, displayName: $$d}')" >/dev/null
-            echo "  $$1 created"
-          fi
-        }
-        ensure_role administrator Administrator
-
-        find_app() { api_call POST "/projects/$$PROJECT_ID/apps/_search" "$$(name_query "$$1")" | jq -r --arg n "$$1" '.result // [] | map(select(.name==$$n)) | first | .id // empty'; }
-
-        # Apps registered before role assertion was set keep it off: turn it on
-        # in place, sending back the app's own config so nothing else changes.
-        ensure_role_assertion() {
-          CFG=$$(api_call GET "/projects/$$PROJECT_ID/apps/$$1" | jq '.app.oidcConfig')
-          if [ "$$(echo "$$CFG" | jq '.accessTokenRoleAssertion == true and .idTokenRoleAssertion == true')" = true ]; then
-            return 0
-          fi
-          api_call PUT "/projects/$$PROJECT_ID/apps/$$1/oidc_config" "$$(echo "$$CFG" | jq '{
-            redirectUris, responseTypes, grantTypes, appType, authMethodType,
-            postLogoutRedirectUris, devMode, accessTokenType, idTokenUserinfoAssertion,
-            clockSkew, additionalOrigins, skipNativeAppSuccessPage, backChannelLogoutUri, loginVersion
-          } | with_entries(select(.value != null)) + {accessTokenRoleAssertion: true, idTokenRoleAssertion: true}')" >/dev/null
-          echo "  role assertion turned on"
-        }
-
-        echo "==> API app"
-        API_APP_NAME="Musify API (Scalar)"
-        API_APP_ID=$$(find_app "$$API_APP_NAME")
-        if [ -n "$$API_APP_ID" ]; then
-          API_CLIENT_ID=$$(api_call GET "/projects/$$PROJECT_ID/apps/$$API_APP_ID" | jq -r '.app.oidcConfig.clientId')
-          echo "  reused (clientId $$API_CLIENT_ID)"
-          ensure_role_assertion "$$API_APP_ID"
-        else
-          API_CLIENT_ID=$$(api_call POST "/projects/$$PROJECT_ID/apps/oidc" "$$(jq -n --arg name "$$API_APP_NAME" --arg api "$$PUBLIC_API_URL" '{
-            name: $$name,
-            redirectUris: [($$api + "/scalar/"), ($$api + "/scalar/oauth2-redirect.html")],
-            postLogoutRedirectUris: [($$api + "/scalar/")],
-            responseTypes: ["OIDC_RESPONSE_TYPE_CODE"],
-            grantTypes: ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE"],
-            appType: "OIDC_APP_TYPE_USER_AGENT",
-            authMethodType: "OIDC_AUTH_METHOD_TYPE_NONE",
-            version: "OIDC_VERSION_1_0",
-            devMode: ($$ENV.ZITADEL_DEV_MODE == "true"),
-            accessTokenType: "OIDC_TOKEN_TYPE_JWT",
-            accessTokenRoleAssertion: true,
-            idTokenRoleAssertion: true,
-            idTokenUserinfoAssertion: true
-          }')" | jq -r '.clientId')
-          echo "  created (clientId $$API_CLIENT_ID)"
-        fi
-
-        echo "==> web app"
-        WEB_APP_NAME="Musify Web"
-        WEB_APP_ID=$$(find_app "$$WEB_APP_NAME")
-        WEB_CLIENT_SECRET=$$(env_get "$$ENV_FILE" WEB_CLIENT_SECRET)
-        if [ -n "$$WEB_APP_ID" ]; then
-          WEB_CLIENT_ID=$$(api_call GET "/projects/$$PROJECT_ID/apps/$$WEB_APP_ID" | jq -r '.app.oidcConfig.clientId')
-          if [ -z "$$WEB_CLIENT_SECRET" ]; then
-            WEB_CLIENT_SECRET=$$(api_call POST "/projects/$$PROJECT_ID/apps/$$WEB_APP_ID/oidc_config/_generate_client_secret" '{}' | jq -r '.clientSecret')
-            echo "  reused (clientId $$WEB_CLIENT_ID, secret regenerated)"
-          else
-            echo "  reused (clientId $$WEB_CLIENT_ID)"
-          fi
-          ensure_role_assertion "$$WEB_APP_ID"
-        else
-          CREATED=$$(api_call POST "/projects/$$PROJECT_ID/apps/oidc" "$$(jq -n --arg name "$$WEB_APP_NAME" --arg web "$$PUBLIC_WEB_URL" '{
-            name: $$name,
-            redirectUris: [($$web + "/auth/callback")],
-            postLogoutRedirectUris: [($$web + "/")],
-            responseTypes: ["OIDC_RESPONSE_TYPE_CODE"],
-            grantTypes: ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE", "OIDC_GRANT_TYPE_REFRESH_TOKEN"],
-            appType: "OIDC_APP_TYPE_WEB",
-            authMethodType: "OIDC_AUTH_METHOD_TYPE_BASIC",
-            version: "OIDC_VERSION_1_0",
-            devMode: ($$ENV.ZITADEL_DEV_MODE == "true"),
-            accessTokenType: "OIDC_TOKEN_TYPE_JWT",
-            accessTokenRoleAssertion: true,
-            idTokenRoleAssertion: true,
-            idTokenUserinfoAssertion: true
-          }')")
-          WEB_CLIENT_ID=$$(echo "$$CREATED" | jq -r '.clientId')
-          WEB_CLIENT_SECRET=$$(echo "$$CREATED" | jq -r '.clientSecret')
-          echo "  created (clientId $$WEB_CLIENT_ID)"
-        fi
-
-        echo "==> native app (desktop loopback + mobile custom schemes)"
-        NATIVE_APP_NAME="Musify Native"
-        NATIVE_APP_ID=$$(find_app "$$NATIVE_APP_NAME")
-        if [ -n "$$NATIVE_APP_ID" ]; then
-          NATIVE_CLIENT_ID=$$(api_call GET "/projects/$$PROJECT_ID/apps/$$NATIVE_APP_ID" | jq -r '.app.oidcConfig.clientId')
-          echo "  reused (clientId $$NATIVE_CLIENT_ID)"
-          ensure_role_assertion "$$NATIVE_APP_ID"
-        else
-          NATIVE_CLIENT_ID=$$(api_call POST "/projects/$$PROJECT_ID/apps/oidc" "$$(jq -n '{
-            name: "Musify Native",
-            redirectUris: ["http://127.0.0.1:17453/callback", "musify://callback", "com.musify.app://oauth/callback"],
-            postLogoutRedirectUris: ["http://127.0.0.1:17453/logout", "musify://logout"],
-            responseTypes: ["OIDC_RESPONSE_TYPE_CODE"],
-            grantTypes: ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE", "OIDC_GRANT_TYPE_REFRESH_TOKEN"],
-            appType: "OIDC_APP_TYPE_NATIVE",
-            authMethodType: "OIDC_AUTH_METHOD_TYPE_NONE",
-            version: "OIDC_VERSION_1_0",
-            devMode: ($$ENV.ZITADEL_DEV_MODE == "true"),
-            accessTokenType: "OIDC_TOKEN_TYPE_JWT",
-            accessTokenRoleAssertion: true,
-            idTokenRoleAssertion: true,
-            idTokenUserinfoAssertion: true
-          }')" | jq -r '.clientId')
-          echo "  created (clientId $$NATIVE_CLIENT_ID)"
-        fi
-
-        env_set "$$ENV_FILE" AUTH_CLIENT_ID "$$API_CLIENT_ID"
-        env_set "$$ENV_FILE" AUTH_AUDIENCE "$$PROJECT_ID"
-        env_set "$$ENV_FILE" WEB_CLIENT_ID "$$WEB_CLIENT_ID"
-        env_set "$$ENV_FILE" WEB_CLIENT_SECRET "$$WEB_CLIENT_SECRET"
-        env_set "$$ENV_FILE" NATIVE_CLIENT_ID "$$NATIVE_CLIENT_ID"
-        echo "==> wired into $$ENV_FILE"
-    restart: "no"
+    entrypoint: [/bin/sh, /zitadel-init.sh]
 
   # --- Applications (profile: apps) -----------------------------------------
 
@@ -360,9 +198,10 @@ services:
   # the service name is a DNS alias, and a generic `api` would clash with
   # other projects' services.
   musify-api:
-    profiles: [apps]
+    <<: *app
     image: ${BACKEND_API_IMAGE:-musify-backend-api:local}
     container_name: musify-api
+    mem_limit: 1g
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -389,36 +228,38 @@ services:
       Authentication__RequireHttpsMetadata: ${AUTH_REQUIRE_HTTPS}
     volumes:
       - ./keys:/keys:ro
-    logging: *default-logging
-    security_opt:
-      - no-new-privileges:true
-    cap_drop: [ALL]
-    restart: unless-stopped
+    healthcheck:
+      <<: *health-timing
+      # The .NET images have no curl or wget: bash opens the connection.
+      test: [CMD, bash, -c, 'exec 3<>/dev/tcp/127.0.0.1/5111; printf "GET /config/playback HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3; head -n 1 <&3 | grep -q " 200 "']
 
-  worker:
-    profiles: [apps]
+  musify-worker:
+    <<: *app
     image: ${BACKEND_WORKER_IMAGE:-musify-backend-worker:local}
     container_name: musify-worker
+    # Lower than the other apps: transcoding takes every CPU it is given.
+    cpu_shares: 256
+    mem_limit: 1536m
     depends_on:
       migrate:
         condition: service_completed_successfully
     environment:
       <<: *backend-env
       DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT}
-      AudioTranscoder__Routes__WorkingDirectory: /tmp/musify
       Workers__Routes__TemporaryFilesDirectory: /tmp/musify
-    logging: *default-logging
-    security_opt:
-      - no-new-privileges:true
-    cap_drop: [ALL]
-    restart: unless-stopped
+    healthcheck:
+      <<: *health-timing
+      # The worker serves nothing over HTTP. It is useful while it holds an
+      # established connection (state 01) to RabbitMQ (port 5672, 1628 in hex).
+      test: [CMD, grep, -q, ':1628 01 ', /proc/net/tcp, /proc/net/tcp6]
 
   # YARP in front of the SeaweedFS filer: validates the RS256 stream ticket and
   # streams the bytes, so audio never goes through the API.
   musify-gateway:
-    profiles: [apps]
+    <<: *app
     image: ${BACKEND_GATEWAY_IMAGE:-musify-backend-gateway:local}
     container_name: musify-gateway
+    mem_limit: 512m
     depends_on:
       keys-init:
         condition: service_completed_successfully
@@ -430,45 +271,40 @@ services:
       ReverseProxy__Routes__media__Transforms__0__PathPattern: "/buckets/${S3_BUCKET}/{**rest}"
       Cors__AllowedOrigins__0: ${PUBLIC_WEB_URL}
     volumes:
-      - ./keys:/keys:ro
-    logging: *default-logging
-    security_opt:
-      - no-new-privileges:true
-    cap_drop: [ALL]
-    restart: unless-stopped
+      # Only the public key: whoever reads the private one can sign tickets.
+      - ./keys/stream-public.pem:/keys/stream-public.pem:ro
+    healthcheck:
+      <<: *health-timing
+      test: [CMD, bash, -c, 'exec 3<>/dev/tcp/127.0.0.1/8081; printf "GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3; head -n 1 <&3 | grep -q " 200 "']
 
   musify-web-player:
-    profiles: [apps]
+    <<: *app
     image: ${WEB_APP_IMAGE:-musify-web-app:local}
     # Same as the service name: the DNS name on the shared infra-net, which
     # VPS Services' public edge targets.
     container_name: musify-web-player
+    mem_limit: 512m
     depends_on:
-      - musify-api
+      musify-api:
+        condition: service_healthy
     environment:
       NODE_ENV: production
       PORT: 3000
-      # adapter-node rejects request bodies over 512K by default; audio
-      # uploads are posted to /upload. Keep in line with the edge's
-      # client_max_body_size.
-      BODY_SIZE_LIMIT: 1G
-      ORIGIN: ${PUBLIC_WEB_URL}
+      # JSON only, the largest being a long playback queue: files go from the
+      # browser straight to S3. Keep in line with client_max_body_size in
+      # config/edge/musify.conf.example.
+      BODY_SIZE_LIMIT: 4M
       ZITADEL_ISSUER: ${PUBLIC_AUTH_URL}
       ZITADEL_CLIENT_ID: ${WEB_CLIENT_ID}
       ZITADEL_CLIENT_SECRET: ${WEB_CLIENT_SECRET}
       AUTH_REDIRECT_URI: "${PUBLIC_WEB_URL}/auth/callback"
       AUTH_POST_LOGOUT_URI: "${PUBLIC_WEB_URL}/"
       AUTH_ALLOW_INSECURE_HTTP: ${AUTH_ALLOW_INSECURE_HTTP}
-      SESSION_SECRET: ${WEB_APP_SESSION_SECRET:-${SESSION_SECRET}}
+      SESSION_SECRET: ${WEB_APP_SESSION_SECRET:?Set WEB_APP_SESSION_SECRET}
       OIDC_SCOPE: ${OIDC_SCOPE:-openid profile email offline_access}
       PROTOCOL_HEADER: x-forwarded-proto
       HOST_HEADER: host
       API_BASE_URL: http://musify-api:5111
-      # Presigned PUTs are signed for the public S3 host; the container sends
-      # them straight to SeaweedFS instead of going back out through the edge.
-      S3_UPLOAD_ENDPOINT: ${S3_INTERNAL_URL}
-    logging: *default-logging
-    security_opt:
-      - no-new-privileges:true
-    cap_drop: [ALL]
-    restart: unless-stopped
+    healthcheck:
+      <<: *health-timing
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:3000/health']

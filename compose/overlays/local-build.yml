@@ -12,7 +12,7 @@ services:
       context: ../BackEnd
       dockerfile: docker/Musify.Api.Dockerfile
 
-  worker:
+  musify-worker:
     build:
       context: ../BackEnd
       dockerfile: docker/Musify.Worker.Dockerfile

@@ -5,8 +5,8 @@ compose.yml                    bootstrap jobs and applications
 compose/overlays/              development, production and opt-in variants
 config/edge/                   development edge and Musify's vhost for the VPS Services edge
 config/vps-services/           Musify's registration file for VPS Services
-docker/connected-development/  development-only image build files
 scripts/                       bounded deployment automation
+tests/                         checks of the scripts against fakes (see AGENTS.md)
 docs/                          maintained docs (local notes and plans are ignored)
 keys/                          generated RS256 stream-ticket key pair (not versioned)
 ```
@@ -17,4 +17,12 @@ Set `BACKEND_MIGRATOR_IMAGE`, `BACKEND_API_IMAGE`, `BACKEND_WORKER_IMAGE`, `BACK
 
 ## Service names
 
-On the shared `infra-net` a service name is a DNS alias, so Musify's services carry the project prefix (`musify-api`, `musify-gateway`, `musify-web-player`). Generic names would clash with other projects. The edge vhost targets those names. WebApp uses its own `WEB_APP_SESSION_SECRET`.
+On the shared `infra-net` a service name is a DNS alias, so Musify's services carry the project prefix (`musify-api`, `musify-worker`, `musify-gateway`, `musify-web-player`). Generic names would clash with other projects. The edge vhost targets those names. WebApp uses its own `WEB_APP_SESSION_SECRET`.
+
+`musify-worker` was called `worker`. A container created before the change still holds the name `musify-worker`, and Compose does not free it on its own: `musify up` and `musify down` remove it, but before a plain `docker compose up` run `docker rm -f musify-worker` once.
+
+## Health checks and limits
+
+Every application has a health check: `/config/playback` for the API, `/health` for the gateway and the WebApp, and an open connection to RabbitMQ for the worker, which serves nothing over HTTP. The checks of the API and the gateway use the `bash` of the .NET images, the worker's uses `grep`, and the WebApp's uses `wget`: changing a base image can break them.
+
+Memory and process limits, and a CPU weight below that of the shared services, are in `compose.yml`. Raise `mem_limit` there if a container is restarted for lack of memory (`docker inspect` shows `OOMKilled`).

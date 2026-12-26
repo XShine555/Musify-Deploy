@@ -7,9 +7,19 @@ networks:
     name: infra-net
     external: true
 
+# `.env.example` names the shared services host.docker.internal, as the plain
+# development mode needs. This gives every container that name.
+x-host-alias: &host-alias
+  - "host.docker.internal:host-gateway"
+
 services:
   wait-for-postgres:
     container_name: musify-connected-wait-for-postgres
+    extra_hosts: *host-alias
+
+  seaweedfs-init:
+    container_name: musify-connected-seaweedfs-init
+    extra_hosts: *host-alias
 
   keys-init:
     container_name: musify-connected-keys-init
@@ -18,32 +28,39 @@ services:
     build:
       context: ${CONNECTED_BACKEND_CONTEXT:-../BackEnd}
     container_name: musify-connected-migrate
+    extra_hosts: *host-alias
+
+  zitadel-init:
+    container_name: musify-connected-zitadel-init
+    environment:
+      ZITADEL_API_URL: http://infra-zitadel:8080
+    volumes:
+      - ./.env:/workspace/.env
 
   musify-api:
     build:
       context: ${CONNECTED_BACKEND_CONTEXT:-../BackEnd}
-      dockerfile: ${CONNECTED_DOCKERFILE_ROOT:-../Deploy}/docker/connected-development/Api.ConnectedDevelopment.Dockerfile
     environment:
       MassTransit__Address: rabbitmq://infra-rabbitmq:5672/${RABBITMQ_VHOST:-musify}
-    extra_hosts:
-      - host.docker.internal:host-gateway
+    extra_hosts: *host-alias
     ports:
       - 127.0.0.1:5111:5111
 
-  worker:
+  musify-worker:
     build:
       context: ${CONNECTED_BACKEND_CONTEXT:-../BackEnd}
-      dockerfile: ${CONNECTED_DOCKERFILE_ROOT:-../Deploy}/docker/connected-development/Worker.ConnectedDevelopment.Dockerfile
     environment:
       MassTransit__Address: rabbitmq://infra-rabbitmq:5672/${RABBITMQ_VHOST:-musify}
       # Worker operations stay on the private S3 endpoint; browser signing
       # remains on the public endpoint configured on the API.
       InfrastructureStorage__Address: ${S3_INTERNAL_URL}
       InfrastructureStorage__UseHttp: "true"
+    extra_hosts: *host-alias
 
   musify-gateway:
     build:
       context: ${CONNECTED_BACKEND_CONTEXT:-../BackEnd}
+    extra_hosts: *host-alias
     ports:
       - 127.0.0.1:8081:8081
 
@@ -55,46 +72,51 @@ services:
         APP_ORIGIN: ${PUBLIC_WEB_URL}
     environment:
       AUTH_ALLOW_INSECURE_HTTP: ${AUTH_ALLOW_INSECURE_HTTP:-false}
-    extra_hosts:
-      - host.docker.internal:host-gateway
+    extra_hosts: *host-alias
     ports:
       - 127.0.0.1:3000:3000
-    healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - "fetch('http://127.0.0.1:3000/health').then(response => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"
-      interval: 15s
-      timeout: 5s
-      start_period: 10s
-      retries: 3
 
   musify-development-edge:
     profiles: [apps]
-    image: nginx:1.27-alpine
+    image: nginx:1.30.9-alpine
     container_name: musify-development-edge
     volumes:
       - ./config/edge/development-edge.conf:/etc/nginx/conf.d/default.conf:ro
     ports:
       - 127.0.0.1:8088:8080
-      # Let Docker clients reach the same OIDC issuer through host.docker.internal.
-      - 172.17.0.1:8088:8080
     depends_on:
-      - musify-web-player
-      - musify-gateway
+      musify-web-player:
+        condition: service_healthy
+      musify-gateway:
+        condition: service_healthy
     healthcheck:
       test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8080/auth]
       interval: 15s
       timeout: 5s
       retries: 3
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    # nginx starts as root and runs its workers as its own user.
+    cap_add: [CHOWN, SETGID, SETUID]
     restart: unless-stopped
 
   musify-development-tunnel:
     profiles: [remote]
-    image: cloudflare/cloudflared:2025.11.1
+    image: cloudflare/cloudflared:2026.12.2
     container_name: musify-development-tunnel
     command: tunnel --no-autoupdate --protocol http2 --url http://musify-development-edge:8080
     depends_on:
       - musify-development-edge
-    restart: unless-stopped
+    logging: *logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    # Publishing this computer is always a deliberate action: neither a crash
+    # nor a restart of Docker may open the tunnel again.
+    restart: "no"

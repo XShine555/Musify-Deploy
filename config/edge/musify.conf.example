@@ -3,20 +3,46 @@
 # (certbot --cert-name), then `docker exec edge-nginx nginx -s reload`.
 # Identity (auth) and object storage (s3) hostnames are the edge's own and are
 # not here. One certificate covers the three hostnames below.
+
+# Query strings carry credentials: the hub's access token, the audio ticket and
+# the sign-in code. nginx's default format logs them, and so do its error
+# messages, which quote the whole request. Hence this format, without the query
+# or the referrer, and `error_log ... crit` in every server: a failed request
+# still shows here with its status and the upstream's.
+log_format musify '$remote_addr [$time_local] $host "$request_method $uri" $status '
+                  '$body_bytes_sent $request_time $upstream_status "$http_user_agent"';
+
+# Per client address. Wide enough for a page with all its artwork, or several
+# people behind one connection; they stop a single client from saturating the
+# stack.
+limit_req_zone $binary_remote_addr zone=musify_web:10m rate=50r/s;
+limit_req_zone $binary_remote_addr zone=musify_api:10m rate=30r/s;
+limit_req_zone $binary_remote_addr zone=musify_stream:10m rate=30r/s;
+limit_conn_zone $binary_remote_addr zone=musify_connections:10m;
+limit_conn_status 429;
+
 server {
     listen 80;
     listen [::]:80;
     server_name musify.example.com musifyapi.example.com musifystream.example.com;
+    access_log /var/log/nginx/access.log musify;
+    error_log /var/log/nginx/error.log crit;
     include /etc/nginx/snippets/acme-redirect.conf;
 }
 
-# Web player. Uploads are posted to its own form actions.
+# Web player. Files do not come through here: the browser sends them to S3.
 server {
     listen 443 ssl;
     listen [::]:443 ssl;
     http2 on;
     server_name musify.example.com;
-    client_max_body_size 1024m;
+    # Same limit as BODY_SIZE_LIMIT in compose.yml.
+    client_max_body_size 4m;
+
+    access_log /var/log/nginx/access.log musify;
+    error_log /var/log/nginx/error.log crit;
+    limit_req zone=musify_web burst=200 nodelay;
+    limit_conn musify_connections 100;
 
     # The OIDC callback answers with the session cookies (encrypted tokens),
     # bigger than the 4k default response-header buffer.
@@ -41,13 +67,20 @@ server {
     listen [::]:443 ssl;
     http2 on;
     server_name musifyapi.example.com;
+    client_max_body_size 4m;
+
+    access_log /var/log/nginx/access.log musify;
+    error_log /var/log/nginx/error.log crit;
+    limit_req zone=musify_api burst=100 nodelay;
+    limit_conn musify_connections 100;
 
     ssl_certificate     /etc/letsencrypt/live/musify.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/musify.example.com/privkey.pem;
     include /etc/nginx/snippets/tls.conf;
 
-    # API reference and OpenAPI document: administrators only.
-    location ~ ^/(scalar|openapi)(/|$) {
+    # API reference and OpenAPI document: administrators only. The API ignores
+    # case in its routes, so this rule does too.
+    location ~* ^/(scalar|openapi)(/|$) {
         include /etc/nginx/snippets/admin-allow.conf;
         set $upstream http://musify-api:5111;
         proxy_pass $upstream;
@@ -67,6 +100,11 @@ server {
     listen [::]:443 ssl;
     http2 on;
     server_name musifystream.example.com;
+
+    access_log /var/log/nginx/access.log musify;
+    error_log /var/log/nginx/error.log crit;
+    limit_req zone=musify_stream burst=100 nodelay;
+    limit_conn musify_connections 100;
 
     ssl_certificate     /etc/letsencrypt/live/musify.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/musify.example.com/privkey.pem;

@@ -1,0 +1,8 @@
+# Docker Engine running natively inside WSL: also publish the development edge
+# on the Docker bridge address (172.17.0.1), where host.docker.internal points
+# for containers. Docker Desktop has no such address on the host and would
+# fail. scripts/musify.ps1 adds this file on its own when docker is the WSL shim.
+services:
+  musify-development-edge:
+    ports:
+      - 172.17.0.1:8088:8080

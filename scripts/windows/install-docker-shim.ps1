@@ -22,7 +22,7 @@ $ErrorActionPreference = 'Stop'
 
 function Get-DefaultDistribution {
     $listing = (& wsl.exe --list --quiet) -join "`n"
-    $names = ($listing -replace "`0", '') -split "`r?`n" | Where-Object { $_.Trim() }
+    $names = @(($listing -replace "`0", '') -split "`r?`n" | Where-Object { $_.Trim() })
     if (!$names) {
         throw 'No WSL distribution is installed.'
     }

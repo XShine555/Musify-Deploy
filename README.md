@@ -21,6 +21,10 @@ Copy-Item .env.example .env
 .\musify.cmd down
 ```
 
+`lan` and `tunnel` let other devices in, so they refuse to start while an
+exposed secret still has the public value of the template: see
+[Secrets before lan or tunnel](docs/quick-start.md#secrets-before-lan-or-tunnel).
+
 The scripts start VPS Services if needed and run the plain `docker compose`
 commands described in [docs/development.md](docs/development.md). Production
 uses `--env-file .env.prod` and `compose/overlays/production.yml`,
@@ -35,7 +39,7 @@ see [docs/production.md](docs/production.md).
 | `config/edge/` | The development edge and Musify's vhost for the VPS Services edge. |
 | `config/vps-services/` | Musify's registration file for VPS Services. |
 | `musify.cmd`, `scripts/` | The one-command start scripts (local, LAN, tunnel) and the Docker-in-WSL shim installer. |
-| `docker/` | Development-only images. |
+| `tests/` | Checks of the scripts against fakes. |
 | `.env.example`, `.env.prod.example` | Templates for the git-ignored `.env` and `.env.prod`. |
 
 ## Documentation
