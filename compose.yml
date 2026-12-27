@@ -96,6 +96,7 @@ services:
         set -eu
         deadline=$$(( $$(date +%s) + 60 ))
         until pg_isready -h ${POSTGRES_HOST} -p 5432 -U ${POSTGRES_USER} >/dev/null 2>&1; do
+    user: postgres
           [ "$$(date +%s)" -lt "$$deadline" ] || { echo "postgres did not respond at ${POSTGRES_HOST}:5432. Is VPS Services running?" >&2; exit 1; }
           sleep 2
         done
@@ -114,6 +115,7 @@ services:
       AWS_DEFAULT_REGION: us-east-1
     entrypoint: ["/bin/sh", "-c"]
     command:
+    user: nobody
       - |
         set -eu
         s3() { aws --endpoint-url ${S3_INTERNAL_URL} "$$@"; }
@@ -126,17 +128,18 @@ services:
         echo "bucket ${S3_BUCKET} ready"
 
   # One-shot: generates the RS256 key pair used to sign (API) and verify
-  # (Gateway) stream tickets, if it is not already in ./keys.
+  # (Gateway) stream tickets, if it is not already in ./keys, and lets the
+  # user of the .NET images, which is not root, read the private one.
   keys-init:
     <<: *job
     image: node:24.24.0-alpine3.25
     container_name: musify-keys-init
     # ./keys and its files may belong to the deploy user instead of root.
-    cap_add: [DAC_OVERRIDE]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     entrypoint: [node, -e]
     command:
       - |
-        const { existsSync, writeFileSync } = require('node:fs');
+        const { chmodSync, chownSync, existsSync, statSync, writeFileSync } = require('node:fs');
         const [privateKey, publicKey] = ['/keys/stream-private.pem', '/keys/stream-public.pem'];
         if (existsSync(privateKey) && existsSync(publicKey)) {
           console.log('stream-ticket keys already present');
@@ -144,6 +147,7 @@ services:
           const pair = require('node:crypto').generateKeyPairSync('rsa', {
             modulusLength: 2048,
             privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+        const appGroup = 1654; // APP_UID of the .NET images.
             publicKeyEncoding: { type: 'spki', format: 'pem' },
           });
           writeFileSync(privateKey, pair.privateKey, { mode: 0o600 });
@@ -156,6 +160,15 @@ services:
   # One-shot: applies the EF Core migrations, then exits. See
   # docker/Musify.Migrator.Dockerfile in the Backend repository.
   migrate:
+        // On every run: the keys of an earlier version are readable by their owner only.
+        try {
+          chownSync(privateKey, statSync(privateKey).uid, appGroup);
+          chmodSync(privateKey, 0o640);
+          chmodSync(publicKey, 0o644);
+        } catch (error) {
+          // A Windows folder seen from WSL keeps no owners, and lets every container user read.
+          if (error.code !== 'EPERM' || !(statSync(privateKey).mode & 0o004)) throw error;
+        }
     <<: *job
     image: ${BACKEND_MIGRATOR_IMAGE:-musify-backend-migrator:local}
     container_name: musify-migrate
@@ -227,7 +240,7 @@ services:
       Authentication__Scopes__2: email
       Authentication__RequireHttpsMetadata: ${AUTH_REQUIRE_HTTPS}
     volumes:
-      - ./keys:/keys:ro
+      - ./keys/stream-private.pem:/keys/stream-private.pem:ro
     healthcheck:
       <<: *health-timing
       # The .NET images have no curl or wget: bash opens the connection.

@@ -78,7 +78,7 @@ Musify's deployment. This file is the deployment policy for Deploy, Backend, and
 - One responsibility per init job (wait for a service, create a bucket, register an app, migrate, generate keys). Idempotent. Exit non-zero with a clear message on failure, check every value it obtained, and write results only when all are good. Order with `depends_on: condition: service_completed_successfully` inside one Compose file.
 - Every application has a health check, a memory limit and a process limit. Dependents wait for `service_healthy` (inside one Compose file).
 - Log with rotation: `json-file`, `max-size`, `max-file`. Production avoids sensitive or excessive detail.
-- Restart policy: `unless-stopped` for services, `"no"` for one-shot jobs. Handle shutdown signals, run as non-root when the image allows, use least privilege (`cap_drop: [ALL]` plus what is needed, `no-new-privileges`), jobs included. Do not rely on manual edits in a running container.
+- Restart policy: `unless-stopped` for services, `"no"` for one-shot jobs. Handle shutdown signals, run as non-root when the image allows, use least privilege (`cap_drop: [ALL]` plus what is needed, `no-new-privileges`), jobs included. Only a job that writes files of the deploy user stays root (`keys-init`, `zitadel-init`). Do not rely on manual edits in a running container.
 - Prefer mature, simple tools. Add a service or custom automation only for a real need.
 
 ### Routes

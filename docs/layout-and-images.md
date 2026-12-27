@@ -21,6 +21,12 @@ On the shared `infra-net` a service name is a DNS alias, so Musify's services ca
 
 `musify-worker` was called `worker`. A container created before the change still holds the name `musify-worker`, and Compose does not free it on its own: `musify up` and `musify down` remove it, but before a plain `docker compose up` run `docker rm -f musify-worker` once.
 
+## Users
+
+The applications and `migrate` run as the non-root user that their images set. Their ports are above 1024 and they write only under `/tmp` and their home folder, inside the container. `keys-init` and `zitadel-init` stay root, with few capabilities, because they write to `keys/` and to the env file, which belong to the deploy user.
+
+`keys/stream-private.pem` is `0640`, and its group is `1654` (`APP_UID` in the .NET images). `keys-init` sets this on every run and keeps the owner, so keys of earlier versions need nothing. Windows folders keep no Linux permissions: there the folder's own permissions protect the key.
+
 ## Health checks and limits
 
 Every application has a health check: `/config/playback` for the API, `/health` for the gateway and the WebApp, and an open connection to RabbitMQ for the worker, which serves nothing over HTTP. The checks of the API and the gateway use the `bash` of the .NET images, the worker's uses `grep`, and the WebApp's uses `wget`: changing a base image can break them.

@@ -26,6 +26,8 @@ The limits per client in the vhost (`limit_req`, `limit_conn`) are a starting po
 2. Set the new immutable image tags in `.env.prod`.
 3. Run the three commands above. If a public URL changed, the first one also registers its callbacks.
 
+Update this repository before the Backend images, whose non-root user needs the key permissions that `keys-init` sets.
+
 Never build production images from a developer checkout. There is no deployment workflow yet; when one exists it must deploy immutable images built by Backend and WebApp, keep `.env.prod` on the server and out of source control, and use publishing credentials configured outside the repository.
 
 ## Going back

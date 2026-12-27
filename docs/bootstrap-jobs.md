@@ -7,7 +7,7 @@ The applications (`musify-api`, `musify-worker`, `musify-gateway`, `musify-web-p
 | Job | Does |
 | --- | --- |
 | `wait-for-postgres` | Waits for the VPS Services Postgres. A `depends_on` cannot do it across Compose files. |
-| `keys-init` | Generates the RS256 stream-ticket key pair in `./keys` if it is missing. |
+| `keys-init` | Generates the RS256 stream-ticket key pair in `./keys` if it is missing, and lets group `1654`, the non-root user of the .NET images, read the private key. |
 | `migrate` | Applies the EF Core migrations from the Backend migrator image. |
 | `seaweedfs-init` | Creates Musify's bucket with Musify's own S3 identity. |
 | `zitadel-init` | `scripts/zitadel-init.sh`. Turns on "Assert Roles on Authentication" for the Musify project and creates its `administrator` role. Registers Musify's OIDC apps in its Zitadel project with Musify's project-scoped PAT, or completes the existing ones: adds the callback URLs they lack, and sets their role assertion and dev mode. Then writes `AUTH_CLIENT_ID`, `AUTH_AUDIENCE`, `WEB_CLIENT_ID`, `WEB_CLIENT_SECRET` and `NATIVE_CLIENT_ID` into the env file. |
