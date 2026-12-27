@@ -241,8 +241,18 @@ function Test-InfraRunning {
     return $running.Count -ge 2
 }
 
+# The gateway joins this network. An infrastructure checkout from before it does not create it.
+function Assert-StorageNetwork {
+    $null = cmd.exe /c 'docker network inspect infra-storage >nul 2>nul'
+    if ($LASTEXITCODE -ne 0) {
+        throw "The infrastructure has no infra-storage network. Update $((Resolve-InfraDirectory).Absolute) and run ``musify infra up``, which keeps its data. Then run this command again."
+    }
+}
+
 function Start-Infra {
-    if (Test-InfraRunning) {
+    param([switch]$ApplyChanges)
+
+    if (!$ApplyChanges -and (Test-InfraRunning)) {
         Write-Output 'Infrastructure (VPS Services) is already running.'
 
         return

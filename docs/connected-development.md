@@ -12,7 +12,7 @@ docker compose --env-file .env -f compose.yml -f compose/overlays/local-build.ym
 
 With Docker Engine inside WSL, add `-f compose/overlays/wsl.yml`, which also publishes the development edge on the Docker bridge address.
 
-Naming the services skips `zitadel-init` and `seaweedfs-init`; `musify up` runs them on a first run. Migrations are idempotent and keys are kept in `keys/`. The overlay joins `infra-net` and uses the project's real RabbitMQ vhost.
+Naming the services skips `zitadel-init` and `seaweedfs-init`; `musify up` runs them on a first run. Migrations are idempotent and keys are kept in `keys/`. The overlay joins `infra-net` (the gateway also `infra-storage`) and uses the project's real RabbitMQ vhost.
 
 | Address | Purpose |
 | --- | --- |

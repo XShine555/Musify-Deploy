@@ -4,7 +4,7 @@ Musify runs no nginx of its own: the VPS Services edge owns ports 80 and 443 and
 
 ## Order
 
-1. Bring up VPS Services with its `.env.prod`. It creates `infra-net`.
+1. Bring up VPS Services with its `.env.prod`. It creates `infra-net` and `infra-storage`.
 2. Register Musify there: copy `config/vps-services/musify.env.example` to VPS Services' `projects/musify.env`, fill it in and run its `up` again.
 3. Bring up the VPS Services edge, then copy `config/edge/musify.conf.example` to its `edge/vhosts.d/musify.conf`, set the hostnames and certificate, and reload. VPS Services serves auth and s3 itself; Musify's web, api and stream hostnames are independent and need not share a root domain.
 4. Create Musify's `.env.prod`: `cp .env.prod.example .env.prod`, replace every `*.example.com` with the domains in the vhost and the `CHANGE_ME` image tags, and fill in every empty secret with a random value (`openssl rand -hex 24`), then `chmod 600 .env.prod`. Leave `AUTH_*` and `WEB_CLIENT_*` empty: `zitadel-init` writes them. Compose refuses to start while a secret is empty.
@@ -26,7 +26,7 @@ The limits per client in the vhost (`limit_req`, `limit_conn`) are a starting po
 2. Set the new immutable image tags in `.env.prod`.
 3. Run the three commands above. If a public URL changed, the first one also registers its callbacks.
 
-Update this repository before the Backend images, whose non-root user needs the key permissions that `keys-init` sets.
+When a deployment from before `infra-storage` is updated, VPS Services goes first (its `docs/operations.md`) and the three commands follow at once: in between, audio does not play. Update this repository before the Backend images, whose non-root user needs the key permissions that `keys-init` sets.
 
 Never build production images from a developer checkout. There is no deployment workflow yet; when one exists it must deploy immutable images built by Backend and WebApp, keep `.env.prod` on the server and out of source control, and use publishing credentials configured outside the repository.
 

@@ -79,6 +79,12 @@ x-backend-env: &backend-env
   ApplicationStorage__Bucket: ${S3_BUCKET}
   OpenTelemetry__OtlpEndpoint: "http://${JAEGER_HOST}:4317"
 
+networks:
+  # Created by VPS Services, like infra-net.
+  storage:
+    name: infra-storage
+    external: true
+
 services:
   # --- Shared-infrastructure bootstrap ---------------------------------------
 
@@ -90,13 +96,13 @@ services:
     <<: *job
     image: postgres:17.11-alpine
     container_name: musify-wait-for-postgres
+    user: postgres
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
         set -eu
         deadline=$$(( $$(date +%s) + 60 ))
         until pg_isready -h ${POSTGRES_HOST} -p 5432 -U ${POSTGRES_USER} >/dev/null 2>&1; do
-    user: postgres
           [ "$$(date +%s)" -lt "$$deadline" ] || { echo "postgres did not respond at ${POSTGRES_HOST}:5432. Is VPS Services running?" >&2; exit 1; }
           sleep 2
         done
@@ -109,13 +115,13 @@ services:
     <<: *job
     image: amazon/aws-cli:2.38.0
     container_name: musify-seaweedfs-init
+    user: nobody
     environment:
       AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY}
       AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?Set S3_SECRET_KEY}
       AWS_DEFAULT_REGION: us-east-1
     entrypoint: ["/bin/sh", "-c"]
     command:
-    user: nobody
       - |
         set -eu
         s3() { aws --endpoint-url ${S3_INTERNAL_URL} "$$@"; }
@@ -141,25 +147,19 @@ services:
       - |
         const { chmodSync, chownSync, existsSync, statSync, writeFileSync } = require('node:fs');
         const [privateKey, publicKey] = ['/keys/stream-private.pem', '/keys/stream-public.pem'];
+        const appGroup = 1654; // APP_UID of the .NET images.
         if (existsSync(privateKey) && existsSync(publicKey)) {
           console.log('stream-ticket keys already present');
         } else {
           const pair = require('node:crypto').generateKeyPairSync('rsa', {
             modulusLength: 2048,
             privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-        const appGroup = 1654; // APP_UID of the .NET images.
             publicKeyEncoding: { type: 'spki', format: 'pem' },
           });
           writeFileSync(privateKey, pair.privateKey, { mode: 0o600 });
           writeFileSync(publicKey, pair.publicKey, { mode: 0o644 });
           console.log('generated stream-ticket keys');
         }
-    volumes:
-      - ./keys:/keys
-
-  # One-shot: applies the EF Core migrations, then exits. See
-  # docker/Musify.Migrator.Dockerfile in the Backend repository.
-  migrate:
         // On every run: the keys of an earlier version are readable by their owner only.
         try {
           chownSync(privateKey, statSync(privateKey).uid, appGroup);
@@ -169,6 +169,12 @@ services:
           // A Windows folder seen from WSL keeps no owners, and lets every container user read.
           if (error.code !== 'EPERM' || !(statSync(privateKey).mode & 0o004)) throw error;
         }
+    volumes:
+      - ./keys:/keys
+
+  # One-shot: applies the EF Core migrations, then exits. See
+  # docker/Musify.Migrator.Dockerfile in the Backend repository.
+  migrate:
     <<: *job
     image: ${BACKEND_MIGRATOR_IMAGE:-musify-backend-migrator:local}
     container_name: musify-migrate
@@ -267,12 +273,14 @@ services:
       test: [CMD, grep, -q, ':1628 01 ', /proc/net/tcp, /proc/net/tcp6]
 
   # YARP in front of the SeaweedFS filer: validates the RS256 stream ticket and
-  # streams the bytes, so audio never goes through the API.
+  # streams the bytes, so audio never goes through the API. The filer asks for
+  # no credentials, so this is the only service on its network.
   musify-gateway:
     <<: *app
     image: ${BACKEND_GATEWAY_IMAGE:-musify-backend-gateway:local}
     container_name: musify-gateway
     mem_limit: 512m
+    networks: [default, storage]
     depends_on:
       keys-init:
         condition: service_completed_successfully
@@ -280,7 +288,7 @@ services:
       ASPNETCORE_ENVIRONMENT: ${DOTNET_ENVIRONMENT}
       ASPNETCORE_URLS: http://+:8081
       StreamTicket__PublicKeyPath: /keys/stream-public.pem
-      ReverseProxy__Clusters__seaweed-filer__Destinations__filer__Address: "http://${SEAWEEDFS_HOST}:8888/"
+      ReverseProxy__Clusters__seaweed-filer__Destinations__filer__Address: http://infra-seaweedfs-filer:8888/
       ReverseProxy__Routes__media__Transforms__0__PathPattern: "/buckets/${S3_BUCKET}/{**rest}"
       Cors__AllowedOrigins__0: ${PUBLIC_WEB_URL}
     volumes:

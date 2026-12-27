@@ -237,6 +237,25 @@ test('down removes the LAN address from the trusted domains', async () => {
   assert.deepEqual(hasState(), []);
 });
 
+test('up stops before starting anything when the infrastructure has no storage network', async () => {
+  const { code, output } = await run('musify.ps1', ['up'], 'network inspect infra-storage');
+  assert.notEqual(code, 0);
+  assert.match(output, /musify infra up/);
+  assert.equal(calls().some((call) => / up /.test(call)), false);
+});
+
+test('infra up applies changes to a running infrastructure, except under a tunnel', async () => {
+  const { code, output } = await run('musify.ps1', ['infra', 'up']);
+  assert.equal(code, 0, output);
+  assert.match(calls().at(-1), /--project-name infra-dev .* up -d --wait /);
+
+  writeTunnelState();
+  const count = calls().filter((call) => / up /.test(call)).length;
+  const refused = await run('musify.ps1', ['infra', 'up']);
+  assert.notEqual(refused.code, 0);
+  assert.equal(calls().filter((call) => / up /.test(call)).length, count);
+});
+
 test('the first run does every bootstrap job, and the client ids come last', async () => {
   writeFileSync(join(deploy, '.env'), 'INFRA_DIR=../Infra\nWEB_CLIENT_ID=\nAUTH_CLIENT_ID=\n');
   writeFileSync(join(root, 'old-worker'), '');

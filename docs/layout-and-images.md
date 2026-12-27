@@ -21,6 +21,10 @@ On the shared `infra-net` a service name is a DNS alias, so Musify's services ca
 
 `musify-worker` was called `worker`. A container created before the change still holds the name `musify-worker`, and Compose does not free it on its own: `musify up` and `musify down` remove it, but before a plain `docker compose up` run `docker rm -f musify-worker` once.
 
+## Networks
+
+Every service is on the project's network (`infra-net`, except in plain development). `musify-gateway` is also on `infra-storage`, which VPS Services creates: there it reads audio from SeaweedFS's filer (`infra-seaweedfs-filer:8888`). The filer asks for no credentials and holds every project's files, so nothing else joins that network. Without it Compose stops with `network infra-storage declared as external, but could not be found`: update VPS Services first.
+
 ## Users
 
 The applications and `migrate` run as the non-root user that their images set. Their ports are above 1024 and they write only under `/tmp` and their home folder, inside the container. `keys-init` and `zitadel-init` stay root, with few capabilities, because they write to `keys/` and to the env file, which belong to the deploy user.

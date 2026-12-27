@@ -9,9 +9,12 @@ One command per mode. The scripts start VPS Services (Postgres, Zitadel, Seaweed
 .\musify.cmd status        # mode, containers and addresses
 .\musify.cmd logs musify-api   # follow logs (omit the service for all of them)
 .\musify.cmd down          # stop Musify (add -Infra to stop VPS Services too)
+.\musify.cmd infra up      # start VPS Services, or apply the changes in its files
 ```
 
 `musify.cmd` runs `scripts/musify.ps1` (Windows PowerShell 5.1 or later). Switching mode is just another `up`: it first undoes what the previous mode changed outside Musify (identity provider addresses, trusted LAN address, tunnel). `-NoBuild` skips rebuilding the images.
+
+If `up` says that the infrastructure has no `infra-storage` network, its checkout is from before that change: update it, run `.\musify.cmd infra up` and then `up` again. Its data stays.
 
 ## Requirements
 

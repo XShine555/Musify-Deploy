@@ -8,7 +8,7 @@ Musify's deployment. This file is the deployment policy for Deploy, Backend, and
 - Runs only Musify's containers:
   - One-shot init jobs: `wait-for-postgres`, `seaweedfs-init`, `keys-init`, `migrate`, `zitadel-init`.
   - Applications: `musify-api`, `musify-worker`, `musify-gateway`, `musify-web-player`, behind the `apps` profile.
-- VPS Services is the parent and a prerequisite. It owns PostgreSQL, Zitadel, SeaweedFS, RabbitMQ, Jaeger, the network `infra-net`, and the public edge. Never copy one of them here.
+- VPS Services is the parent and a prerequisite. It owns PostgreSQL, Zitadel, SeaweedFS, RabbitMQ, Jaeger, the networks `infra-net` and `infra-storage`, and the public edge. Never copy one of them here.
 - Musify registers itself on VPS Services; VPS Services knows nothing about Musify. Its public routing is `config/edge/musify.conf.example` here, copied to VPS Services' `edge/vhosts.d/`. Its credentials on shared services come from `config/vps-services/musify.env.example`, copied to VPS Services' `projects/musify.env`.
 - Use published Backend and WebApp images. Normal Compose files never build from source or need sibling checkouts. A source-build override is clearly named (`compose/overlays/local-build.yml`) and only for local development or the migration window.
 - Change infrastructure only when the requested work needs it.
@@ -55,6 +55,7 @@ Musify's deployment. This file is the deployment policy for Deploy, Backend, and
 
 - Containers talk by DNS name, never by IP. All projects share one DNS namespace, so cross-project calls use the unique `container_name`, not a generic service name.
 - Name containers `<owner>-<service>` and name networks. The parent creates the shared network; projects declare it `external: true`.
+- Only `musify-gateway` joins `infra-storage`, where the filer answers without credentials. Everything else uses the S3 API on `infra-net`.
 - Publish a host port only when needed. In development bind to loopback (`127.0.0.1`, via `DEV_BIND_ADDRESS`). Production publishes only the edge ports 80 and 443.
 - Never expose databases, brokers, internal APIs, or admin tools. Use HTTPS at public boundaries. Never turn off auth or TLS to simplify a deploy.
 
@@ -108,7 +109,7 @@ Environments:
 
 Deployment order:
 
-1. Confirm VPS Services and `infra-net` are ready.
+1. Confirm VPS Services, `infra-net` and `infra-storage` are ready.
 2. Run the init jobs (stream-ticket keys, storage bucket, OIDC config).
 3. Apply the selected Backend migrator image. Stop if it fails.
 4. Start the API, worker, and streaming gateway.

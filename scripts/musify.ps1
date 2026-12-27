@@ -8,7 +8,8 @@ Starts, stops and inspects the Musify development stack with Docker.
   musify down                    Stop Musify. Add -Infra to stop the infrastructure too.
   musify status                  Show the mode, the containers and the addresses.
   musify logs [service]          Follow the logs of one service or all of them.
-  musify infra [up|down]         Start or stop only the infrastructure (VPS Services).
+  musify infra [up|down]         Start or stop only the infrastructure (VPS Services). When it is
+                                 already running, `up` applies the changes in its files.
 
 Modes:
   local   This computer only (127.0.0.1).
@@ -99,6 +100,7 @@ function Invoke-Up {
     Confirm-Docker
     Undo-Mode -Mode (Get-StackMode)
     Start-Infra
+    Assert-StorageNetwork
 
     $values = @{}
     if ($mode -eq 'lan') {
@@ -201,7 +203,13 @@ function Invoke-InfraCommand {
     Confirm-Docker
     switch ($Target) {
         'down' { Stop-Infra }
-        default { Start-Infra }
+        default {
+            if ((Get-StackMode) -eq 'tunnel') {
+                throw 'The identity provider is using the tunnel address. Run `musify down` first.'
+            }
+
+            Start-Infra -ApplyChanges
+        }
     }
 }
 

@@ -34,6 +34,8 @@ Ports are bound to `DEV_BIND_ADDRESS` (`127.0.0.1` by default). The shared servi
 
 `PUBLIC_AUTH_URL` and `S3_PUBLIC_URL` use `host.docker.internal`, which resolves to the same address from the browser, from apps on the host and from the containers. That keeps the OIDC issuer and the presigned S3 URLs valid however the apps run.
 
+The filer is the exception, because it has no authentication: the gateway container reaches it through the `infra-storage` network, and a gateway run from the IDE on `localhost:8888`.
+
 ## Docker in WSL
 
 With Docker Engine inside a WSL distribution, containers reach the host's published ports through `host.docker.internal` on the bridge address (`172.17.0.1`), so VPS Services needs its `compose.wsl.yml` overlay next to `compose.dev.yml`; the scripts add it automatically. The Windows hosts file must map `host.docker.internal` to `127.0.0.1` for the browser.
