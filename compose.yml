@@ -145,7 +145,7 @@ services:
     entrypoint: [node, -e]
     command:
       - |
-        const { chmodSync, chownSync, existsSync, statSync, writeFileSync } = require('node:fs');
+        const { chmodSync, chownSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } = require('node:fs');
         const [privateKey, publicKey] = ['/keys/stream-private.pem', '/keys/stream-public.pem'];
         const appGroup = 1654; // APP_UID of the .NET images.
         if (existsSync(privateKey) && existsSync(publicKey)) {
@@ -161,14 +161,25 @@ services:
           console.log('generated stream-ticket keys');
         }
         // On every run: the keys of an earlier version are readable by their owner only.
+        const canAppRead = () => {
+          const { mode, gid } = statSync(privateKey);
+          return (mode & 0o004) !== 0 || (gid === appGroup && (mode & 0o040) !== 0);
+        };
         try {
           chownSync(privateKey, statSync(privateKey).uid, appGroup);
           chmodSync(privateKey, 0o640);
           chmodSync(publicKey, 0o644);
         } catch (error) {
-          // A Windows folder seen from WSL keeps no owners, and lets every container user read.
-          if (error.code !== 'EPERM' || !(statSync(privateKey).mode & 0o004)) throw error;
+          if (error.code !== 'EPERM') throw error;
         }
+        if (!canAppRead()) {
+          // A Windows folder seen from WSL can ignore the change, even without an error, and still show the owner
+          // that an earlier mount stored in the file. A new file has none, and every container user can read it.
+          const copy = privateKey + '.new';
+          writeFileSync(copy, readFileSync(privateKey), { mode: 0o640 });
+          renameSync(copy, privateKey);
+        }
+        if (!canAppRead()) throw new Error('the apps cannot read ' + privateKey + ': check the permissions of ./keys');
     volumes:
       - ./keys:/keys
 
