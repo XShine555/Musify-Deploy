@@ -17,6 +17,7 @@ if (/ up .*zitadel zitadel-login$/.test(call)) {
 // cmd.exe drops the ^ of the filters.
 if (call.startsWith('ps --filter name=infra-')) console.log('infra-postgres\ninfra-zitadel');
 if (call.startsWith('ps --all') && existsSync(`${directory}/old-worker`)) console.log('old-worker-id');
+if (call.endsWith(' config --services')) console.log('postgres\nzitadel\nprovision');
 if (call.startsWith('logs ')) console.log('Visit https://new-name.trycloudflare.com');
 if (call === 'inspect infra-zitadel') {
   const domain = existsSync(domainFile) ? readFileSync(domainFile, 'utf8') : 'host.docker.internal';

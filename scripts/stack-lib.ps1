@@ -265,7 +265,14 @@ function Start-Infra {
 
     Write-Output "Starting infrastructure from $($infra.Absolute)"
     $arguments = Get-InfraComposeArguments -Infra $infra
-    Invoke-Docker -DockerArguments ($arguments + @('up', '-d', '--wait', '--wait-timeout', '300'))
+    $services = @(& docker @arguments config --services | Where-Object { $_ -ne 'provision' })
+    if ($LASTEXITCODE -ne 0 -or !$services) {
+        throw "The services of $($infra.Absolute) could not be read."
+    }
+
+    # `--wait` takes a job that ends, even well, for a failure, so the only one runs after the services and alone.
+    Invoke-Docker -DockerArguments ($arguments + @('up', '-d', '--wait', '--wait-timeout', '300') + $services)
+    Invoke-Docker -DockerArguments ($arguments + @('up', '--no-deps', '--exit-code-from', 'provision', 'provision'))
 }
 
 function Stop-Infra {

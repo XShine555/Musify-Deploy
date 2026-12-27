@@ -247,13 +247,20 @@ test('up stops before starting anything when the infrastructure has no storage n
 test('infra up applies changes to a running infrastructure, except under a tunnel', async () => {
   const { code, output } = await run('musify.ps1', ['infra', 'up']);
   assert.equal(code, 0, output);
-  assert.match(calls().at(-1), /--project-name infra-dev .* up -d --wait /);
+  // The one-shot job goes apart: `--wait` fails when a container ends.
+  assert.match(calls().at(-2), /--project-name infra-dev .* up -d --wait --wait-timeout 300 postgres zitadel$/);
+  assert.match(calls().at(-1), /--project-name infra-dev .* up --no-deps --exit-code-from provision provision$/);
 
   writeTunnelState();
   const count = calls().filter((call) => / up /.test(call)).length;
   const refused = await run('musify.ps1', ['infra', 'up']);
   assert.notEqual(refused.code, 0);
   assert.equal(calls().filter((call) => / up /.test(call)).length, count);
+});
+
+test('infra up fails when the provision job fails', async () => {
+  const { code } = await run('musify.ps1', ['infra', 'up'], 'exit-code-from provision');
+  assert.notEqual(code, 0);
 });
 
 test('the first run does every bootstrap job, and the client ids come last', async () => {
